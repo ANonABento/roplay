@@ -1,0 +1,113 @@
+# a1 20261204_125919_obj_2.json (scene as the robot ran it). Robot frame, metres.
+table:
+  near_x: 0.3919970029055038
+  height: 0.7674640649081949
+  depth: 1.2
+  length: 2.4
+  y: 0.48779731685672567
+bin:
+  x: 0.9297166603038973
+  y: -0.009026666087147181
+  size:
+  - 0.37726530438382255
+  - 0.2993261112093002
+  - 0.11702062677398739
+  z: 0.7674640649081949
+  yaw: 0.0
+items:
+- name: obj_1
+  kind: thing
+  shape: box
+  dims:
+  - 0.17692527587964868
+  - 0.11629744841839684
+  - 0.12365933362572834
+  x: 1.2510336918081726
+  y: 0.9731145735077051
+  yaw: 0.0
+  mass: 0.6
+  friction: 0.6
+  rgba:
+  - 0.24313725490196078
+  - 0.2196078431372549
+  - 0.18823529411764706
+  - 1.0
+  mass_std: 0.72
+  friction_std: 0.25
+  pose_std:
+  - 0.018
+  - 0.3
+  physics_source: default
+  physics_note: 'default: density x fitted volume'
+- name: obj_2
+  kind: thing
+  shape: box
+  dims:
+  - 0.08055181839369527
+  - 0.08043051927218994
+  - 0.07457032523331264
+  x: 0.6364002979728897
+  y: -0.15373893187269264
+  yaw: 0.36651914291880927
+  mass: 0.105
+  friction: 0.55
+  rgba:
+  - 0.43137254901960786
+  - 0.4823529411764706
+  - 0.5019607843137255
+  - 1.0
+  mass_std: 0.0475
+  friction_std: 0.08
+  pose_std:
+  - 0.017
+  - 0.08
+  physics_source: catalogue
+  physics_note: cube via 'the white cube'
+- name: obj_3
+  kind: thing
+  shape: box
+  dims:
+  - 0.14659468461742553
+  - 0.13257433086795878
+  - 0.1384922646250477
+  x: 1.2803285187285391
+  y: -0.43050578502734344
+  yaw: 0.0
+  mass: 0.6
+  friction: 0.6
+  rgba:
+  - 0.11372549019607843
+  - 0.12549019607843137
+  - 0.15294117647058825
+  - 1.0
+  mass_std: 0.72
+  friction_std: 0.25
+  pose_std:
+  - 0.018
+  - 0.3
+  physics_source: default
+  physics_note: 'default: density x fitted volume'
+- name: obj_4
+  kind: thing
+  shape: box
+  dims:
+  - 0.08531553897483711
+  - 0.02153202584013834
+  - 0.005733001987141245
+  x: 0.9838554215092324
+  y: 0.8651334929360418
+  yaw: 1.53588974175501
+  mass: 0.02
+  friction: 0.6
+  rgba:
+  - 0.6235294117647059
+  - 0.6313725490196078
+  - 0.6
+  - 1.0
+  mass_std: 0.024
+  friction_std: 0.25
+  pose_std:
+  - 0.0098
+  - 0.08
+  physics_source: default
+  physics_note: 'default: density x fitted volume'

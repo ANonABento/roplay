@@ -1,0 +1,426 @@
+{
+ "ranges": {
+  "item_x": [
+   0.6229527235090367,
+   1.0861395840374746
+  ],
+  "item_y": [
+   -0.501502828625845,
+   0.9564689660139942
+  ],
+  "bin_x": [
+   0.9282027706215183,
+   1.05
+  ],
+  "bin_y": [
+   -0.35,
+   -0.002407711296632073
+  ]
+ },
+ "looks": {
+  "rand_000/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_000.yaml",
+   "base": "live6/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_001/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_001.yaml",
+   "base": "live15/scene.yaml",
+   "item": "sock_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_002/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_002.yaml",
+   "base": "live5/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_003/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_003.yaml",
+   "base": "live5/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_004/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_004.yaml",
+   "base": "live3/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_005/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_005.yaml",
+   "base": "live2/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_006/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_006.yaml",
+   "base": "live15/scene.yaml",
+   "item": "sock_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_007/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_007.yaml",
+   "base": "live7/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_008/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_008.yaml",
+   "base": "live3/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_009/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_009.yaml",
+   "base": "live15/scene.yaml",
+   "item": "sock_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_010/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_010.yaml",
+   "base": "live4/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_011/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_011.yaml",
+   "base": "cube_right_1641/scene.yaml",
+   "item": "obj_2",
+   "joints": "cube_right_1641/start_joints.json",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_012/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_012.yaml",
+   "base": "live18/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_013/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_013.yaml",
+   "base": "live7/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_014/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_014.yaml",
+   "base": "cube_right_1641/scene.yaml",
+   "item": "obj_2",
+   "joints": "cube_right_1641/start_joints.json",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_015/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_015.yaml",
+   "base": "live7/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_016/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_016.yaml",
+   "base": "live17/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": [
+    "bin: its y face by can_0 pulled back 9 mm (can_0 7 mm into the box as seen; the item stays where seen)"
+   ]
+  },
+  "rand_017/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_017.yaml",
+   "base": "live4/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_018/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_018.yaml",
+   "base": "live6/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_019/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_019.yaml",
+   "base": "live18/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_020/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_020.yaml",
+   "base": "live6/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_021/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_021.yaml",
+   "base": "live11/scene.yaml",
+   "item": "cube_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_022/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_022.yaml",
+   "base": "live4/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_023/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_023.yaml",
+   "base": "cube_1205/scene.yaml",
+   "item": "obj_4",
+   "joints": null,
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_024/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_024.yaml",
+   "base": "live14/scene.yaml",
+   "item": "sock_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_025/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_025.yaml",
+   "base": "live16/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_026/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_026.yaml",
+   "base": "live6/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_027/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_027.yaml",
+   "base": "cube_1205/scene.yaml",
+   "item": "obj_4",
+   "joints": null,
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_028/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_028.yaml",
+   "base": "live2/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_029/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_029.yaml",
+   "base": "live7/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_030/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_030.yaml",
+   "base": "cube_right_1641/scene.yaml",
+   "item": "obj_2",
+   "joints": "cube_right_1641/start_joints.json",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_031/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_031.yaml",
+   "base": "live17/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_032/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_032.yaml",
+   "base": "live6/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_033/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_033.yaml",
+   "base": "live6/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_034/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_034.yaml",
+   "base": "cube_1205/scene.yaml",
+   "item": "obj_4",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_035/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_035.yaml",
+   "base": "cube_1205/scene.yaml",
+   "item": "obj_4",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_036/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_036.yaml",
+   "base": "live14/scene.yaml",
+   "item": "sock_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_037/left": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_037.yaml",
+   "base": "cube_left_1305/scene_mirror_1446.yaml",
+   "item": "obj_4",
+   "joints": "cube_left_1305/start_joints.json",
+   "arm": "left",
+   "overlaps": [
+    "obj_14 / obj_15: 54 mm inside each other as seen: left (stacked?)"
+   ]
+  },
+  "rand_038/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_038.yaml",
+   "base": "live10/scene.yaml",
+   "item": "cube_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_039/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_039.yaml",
+   "base": "live9/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_040/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_040.yaml",
+   "base": "live17/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_041/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_041.yaml",
+   "base": "live2/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_042/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_042.yaml",
+   "base": "cube_1205/scene.yaml",
+   "item": "obj_4",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_043/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_043.yaml",
+   "base": "live16/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_044/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_044.yaml",
+   "base": "live2/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_045/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_045.yaml",
+   "base": "live7/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_046/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_046.yaml",
+   "base": "live16/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_047/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_047.yaml",
+   "base": "cube_1205/scene.yaml",
+   "item": "obj_4",
+   "joints": "snap",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_048/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_048.yaml",
+   "base": "cube_right_1641/scene.yaml",
+   "item": "obj_2",
+   "joints": "cube_right_1641/start_joints.json",
+   "arm": "right",
+   "overlaps": []
+  },
+  "rand_049/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/out/curobo_rand/scenes/rand_049.yaml",
+   "base": "cube_1205/scene.yaml",
+   "item": "obj_4",
+   "joints": null,
+   "arm": "right",
+   "overlaps": []
+  }
+ }
+}

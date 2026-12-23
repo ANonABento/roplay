@@ -1,0 +1,109 @@
+{
+ "looks": {
+  "live10/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/data/robot/a1/live10/scene.yaml",
+   "item": "cube_0",
+   "joints": "snap",
+   "arm": "right",
+   "base": "live10/scene.yaml"
+  },
+  "live11/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/data/robot/a1/live11/scene.yaml",
+   "item": "cube_0",
+   "joints": "snap",
+   "arm": "right",
+   "base": "live11/scene.yaml"
+  },
+  "live13/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/data/robot/a1/live13/scene.yaml",
+   "item": "sock_0",
+   "joints": "snap",
+   "arm": "right",
+   "base": "live13/scene.yaml"
+  },
+  "live14/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/data/robot/a1/live14/scene.yaml",
+   "item": "sock_0",
+   "joints": "snap",
+   "arm": "right",
+   "base": "live14/scene.yaml"
+  },
+  "live15/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/data/robot/a1/live15/scene.yaml",
+   "item": "sock_0",
+   "joints": "snap",
+   "arm": "right",
+   "base": "live15/scene.yaml"
+  },
+  "live16/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/data/robot/a1/live16/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "base": "live16/scene.yaml"
+  },
+  "live17/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/data/robot/a1/live17/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "base": "live17/scene.yaml"
+  },
+  "live18/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/data/robot/a1/live18/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "base": "live18/scene.yaml"
+  },
+  "live2/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/data/robot/a1/live2/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "base": "live2/scene.yaml"
+  },
+  "live3/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/data/robot/a1/live3/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "base": "live3/scene.yaml"
+  },
+  "live4/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/data/robot/a1/live4/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "base": "live4/scene.yaml"
+  },
+  "live5/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/data/robot/a1/live5/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "base": "live5/scene.yaml"
+  },
+  "live6/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/data/robot/a1/live6/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "base": "live6/scene.yaml"
+  },
+  "live7/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/data/robot/a1/live7/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "base": "live7/scene.yaml"
+  },
+  "live9/right": {
+   "scene": "/home/rlwrld-us-05/roplay_agents/curobo/data/robot/a1/live9/scene.yaml",
+   "item": "can_0",
+   "joints": "snap",
+   "arm": "right",
+   "base": "live9/scene.yaml"
+  }
+ }
+}

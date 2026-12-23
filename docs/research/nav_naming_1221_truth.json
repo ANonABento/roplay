@@ -1,0 +1,50 @@
+{
+ "what": "Ground truth for the 12-21 look-around naming bench (scripts/nav_naming_score.py). Robot 1's room, map 4, the robot at about (-0.5, 0.25). Read by eye from the 12 raw looks of data/robot/nav_1221/20261222_050836_look (and the overlays of 20261222_045809_look); centres in the map frame from the depth lift of the masks I checked by eye. Classes: the landmark words (detect.LANDMARKS) or 'none' (a thing that is no landmark: it must never be suggested). status: required (in the room: must be found), optional (a real landmark of that class, but behind / outside the room: right if suggested, not missed if not), uncertain (I can't tell from the pictures: never scored). r = match radius (m) round the centre.",
+ "run": "20261222_050836_look",
+ "objects": [
+  {"id": "T1", "class": "table", "name": "white desk", "status": "required", "x": 1.5, "y": -0.4, "r": 0.9,
+   "note": "white standing desk with a white cloth, laptops, soda cans and a grey tote on it, a person working at it; top ~0.8 m. (The overlays tint it pink: its legs are white.)"},
+  {"id": "T2", "class": "conveyor belt", "name": "conveyor belt", "status": "required", "x": -0.35, "y": -1.45, "r": 1.0,
+   "note": "steel-frame conveyor, black belt, ~2.4 m long, top ~0.78 m, against the blue cubicle partition"},
+  {"id": "T3", "class": "shelf", "name": "black wire shelf", "status": "required", "x": -1.25, "y": 1.75, "r": 0.75,
+   "note": "black wire shelving unit (4 decks), a white water jug on the floor beside it; its lift is smeared onto the grey partition behind (wire)"},
+  {"id": "O1", "class": "table", "name": "desk row behind the white desk", "status": "optional", "x": 2.7, "y": 0.1, "r": 0.8,
+   "note": "office desks with monitors directly behind the white desk (looks 00, 02 top); real tables, partly hidden"},
+  {"id": "U1", "class": "table", "name": "far office desks (north-east)", "status": "optional", "x": 3.7, "y": 3.3, "r": 0.9,
+   "note": "open-office desks ~4-5 m away past the pillar (looks 01-03 top edge): real tables, outside the room"},
+  {"id": "U2", "class": "uncertain", "name": "teal panel + desk (south-east)", "status": "uncertain", "x": 2.6, "y": -3.4, "r": 1.2,
+   "note": "look 10 top-left: a dark-teal panel in a black frame leaning by a wooden desk top, chair bases, things on the floor; look 01 top-right desks. The 12-21 operator read it as a ladder / rack; I read a cubicle panel by a desk. Not scored."},
+  {"id": "U3", "class": "uncertain", "name": "wooden board (far south-east)", "status": "uncertain", "x": 4.3, "y": -2.5, "r": 0.6,
+   "note": "look 11 top-left: a wooden (cork?) board on a stand, ~5 m away"},
+  {"id": "D1", "class": "none", "name": "fire extinguisher cabinet", "status": "required", "x": 0.45, "y": 1.45, "r": 0.45,
+   "note": "white metal wall cabinet with a glass slot and a red extinguisher inside, on the brick-clad pillar; ~0.35 m wide, top ~1.2 m. 12-21: suggested as 'door'"},
+  {"id": "D2", "class": "none", "name": "grey partition panels (north, by the pillar)", "status": "required", "x": -0.5, "y": 2.2, "r": 0.9,
+   "note": "dark grey fabric room-divider panels on casters left of the pillar (looks 02-05). 12-21: suggested as 'door 2'"},
+  {"id": "D3", "class": "none", "name": "grey partition panels (west)", "status": "required", "x": -2.65, "y": -0.2, "r": 1.0,
+   "note": "the row of grey fabric room dividers along the west side (looks 06-09)"},
+  {"id": "D4", "class": "none", "name": "blue cubicle partition (south)", "status": "required", "x": -0.5, "y": -2.15, "r": 0.45,
+   "note": "blue fabric cubicle walls behind the conveyor (looks 00, 09-11)"},
+  {"id": "D5", "class": "none", "name": "white water jug", "status": "required", "x": -1.6, "y": 1.4, "r": 0.2,
+   "note": "a white plastic jug with a red label on the floor by the shelf"},
+  {"id": "D6", "class": "none", "name": "office chair + person", "status": "required", "x": 1.45, "y": 0.5, "r": 0.3,
+   "note": "the person's black office chair (and them) at the white desk"}
+ ],
+ "looks": {
+  "00": [["T1", [76, 45, 314, 212]], ["O1", [94, 3, 185, 55]], ["T2", [416, 87, 639, 214]], ["D6", [0, 0, 165, 277]], ["D4", [467, 0, 639, 339]]],
+  "01": [["T1", [321, 43, 565, 187]], ["U1", [16, 0, 88, 59]], ["U2", [573, 0, 639, 67]], ["D6", [198, 0, 373, 194]]],
+  "02": [["T1", [511, 79, 639, 232]], ["O1", [467, 1, 514, 56]], ["U1", [273, 0, 314, 35]], ["D1", [127, 7, 253, 191]], ["D2", [0, 142, 114, 370]], ["D6", [402, 0, 594, 221]]],
+  "03": [["U1", [499, 0, 550, 39]], ["T3", [0, 111, 153, 398]], ["D1", [349, 6, 455, 179]], ["D2", [0, 0, 259, 261]]],
+  "04": [["T3", [0, 0, 298, 295]], ["D2", [276, 0, 444, 223]], ["D5", [48, 183, 135, 263]]],
+  "05": [["T3", [265, 0, 481, 287]], ["D2", [436, 1, 639, 278]], ["D5", [242, 133, 292, 200]]],
+  "06": [["T3", [406, 0, 639, 341]], ["D3", [0, 0, 400, 200]], ["D5", [385, 136, 437, 203]]],
+  "07": [["D3", [0, 0, 639, 212]], ["D5", [556, 205, 639, 288]]],
+  "08": [["T2", [0, 114, 145, 200]], ["D3", [150, 0, 639, 217]], ["D4", [0, 0, 172, 141]]],
+  "09": [["T2", [0, 88, 324, 195]], ["D4", [0, 0, 255, 227]], ["D3", [249, 0, 639, 225]]],
+  "10": [["T2", [106, 102, 549, 239]], ["D4", [128, 0, 492, 153]], ["U2", [0, 0, 145, 102]]],
+  "11": [["T1", [0, 75, 122, 215]], ["T2", [245, 82, 639, 296]], ["D4", [286, 0, 639, 192]], ["U3", [0, 0, 99, 73]]]
+ },
+ "robot_1221": {
+  "what": "the 10 suggestions the robot's store held after the two 12-21 look-arounds (summary.json of 20261222_050836_look; lm3, lm4, lm9 were left from 20261222_045809_look), each matched to the truth above",
+  "lm1": "T1", "lm2": "U1", "lm3": "U2", "lm4": "O1", "lm5": "D1", "lm6": "T3", "lm7": "T2", "lm8": "T2 (as table: wrong class, a duplicate of lm7)", "lm9": "O1", "lm10": "D2"
+ }
+}

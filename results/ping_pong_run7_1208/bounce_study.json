@@ -1,0 +1,137 @@
+{
+ "synthetic_shots": 298,
+ "real_launch_shots": 365,
+ "fit_on": "real",
+ "fit": 182,
+ "sets": {
+  "published": {
+   "params": {
+    "table_e0": 0.98,
+    "table_e_slope": 0.02,
+    "table_mu": 0.25,
+    "table_k": 0.66667,
+    "table_dz": 0.0
+   },
+   "synthetic": {
+    "post_0.1": {
+     "median_cm": 2.01,
+     "p90_cm": 2.88,
+     "n": 297
+    },
+    "post_0.2": {
+     "median_cm": 2.55,
+     "p90_cm": 3.99,
+     "n": 294
+    },
+    "post_0.3": {
+     "median_cm": 3.12,
+     "p90_cm": 5.17,
+     "n": 293
+    }
+   },
+   "real_launches_test": {
+    "post_0.1": {
+     "median_cm": 2.9,
+     "p90_cm": 3.59,
+     "n": 163
+    },
+    "post_0.2": {
+     "median_cm": 3.37,
+     "p90_cm": 4.75,
+     "n": 80
+    },
+    "post_0.3": {
+     "median_cm": 4.59,
+     "p90_cm": 5.9,
+     "n": 12
+    }
+   }
+  },
+  "fit3": {
+   "params": {
+    "table_e0": 0.87845,
+    "table_e_slope": -0.00069,
+    "table_mu": 0.21376,
+    "table_k": 0.66667,
+    "table_dz": 0.0
+   },
+   "synthetic": {
+    "post_0.1": {
+     "median_cm": 1.39,
+     "p90_cm": 2.07,
+     "n": 295
+    },
+    "post_0.2": {
+     "median_cm": 2.6,
+     "p90_cm": 3.66,
+     "n": 293
+    },
+    "post_0.3": {
+     "median_cm": 3.96,
+     "p90_cm": 5.38,
+     "n": 292
+    }
+   },
+   "real_launches_test": {
+    "post_0.1": {
+     "median_cm": 1.5,
+     "p90_cm": 2.17,
+     "n": 163
+    },
+    "post_0.2": {
+     "median_cm": 2.53,
+     "p90_cm": 3.33,
+     "n": 80
+    },
+    "post_0.3": {
+     "median_cm": 3.43,
+     "p90_cm": 4.97,
+     "n": 12
+    }
+   }
+  },
+  "fit5": {
+   "params": {
+    "table_e0": 0.94632,
+    "table_e_slope": 0.01808,
+    "table_mu": 0.23774,
+    "table_k": 0.49405,
+    "table_dz": 0.00367
+   },
+   "synthetic": {
+    "post_0.1": {
+     "median_cm": 0.89,
+     "p90_cm": 1.35,
+     "n": 296
+    },
+    "post_0.2": {
+     "median_cm": 1.41,
+     "p90_cm": 2.89,
+     "n": 293
+    },
+    "post_0.3": {
+     "median_cm": 2.38,
+     "p90_cm": 4.81,
+     "n": 293
+    }
+   },
+   "real_launches_test": {
+    "post_0.1": {
+     "median_cm": 0.7,
+     "p90_cm": 1.21,
+     "n": 163
+    },
+    "post_0.2": {
+     "median_cm": 1.13,
+     "p90_cm": 1.94,
+     "n": 80
+    },
+    "post_0.3": {
+     "median_cm": 1.31,
+     "p90_cm": 2.9,
+     "n": 12
+    }
+   }
+  }
+ }
+}

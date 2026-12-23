@@ -1,0 +1,15 @@
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+vendor: 3/10 pass; words -> docked at the shelf 19.7 s, -> served 106.8 s (twin, medians of passes)
+  seed 0 rookie   FAIL go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 15.7} shelf 18.9 s served None s  hand_over [failed]: Couldn't reach the tray's rim (329 mm off); the tray didn't move. {'served': "tray has ['ginger ale'] (want ['ginger ale']), slid -0 cm"}
+  seed 1 rookie   FAIL go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 16.5} shelf 19.8 s served 96.4 s   {'nothing_dropped': "floor [], tipped ['ginger_ale_0']"}
+  seed 2 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 16.5} shelf 19.7 s served 97.8 s   
+  seed 3 rookie   FAIL go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 15.5} shelf 18.7 s served 106.6 s   {'nothing_dropped': "floor [], tipped ['ginger_ale_0']"}
+  seed 4 rookie   FAIL go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 15.7} shelf 18.9 s served 98.6 s   {'nothing_dropped': "floor [], tipped ['ginger_ale_0']"}
+  seed 5 rookie   FAIL go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 15.7} shelf 19.0 s served 74.6 s  pick [failed]: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved.; fetch [failed]: Unsure: fetch ginger ale stopped at pick: Can't  {'served': "tray has nothing (want ['ginger ale']), slid 23 cm"}
+  seed 6 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 16.3} shelf 19.6 s served 114.1 s   
+  seed 7 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 16.4} shelf 19.7 s served 106.8 s  pick [failed]: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved. 
+  seed 8 rookie   FAIL go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 16.3} shelf 19.5 s served 133.9 s  pick [failed]: Missed ginger_ale_0: the fingers stalled 5 mm narrower than the pads on it would (not where the plan put it), so let go before lifting. Backed of {'served': "tray has nothing (want ['ginger ale']), slid 22 cm"}
+  seed 9 rookie   FAIL go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 16.4} shelf 19.7 s served 83.7 s  place [failed]: ginger_ale_0 isn't in the hand any more: it slipped out on the way and is on the floor. The hand is empty.; fetch [failed]: Unsure: fetch ginger {'served': "tray has nothing (want ['ginger ale']), slid 23 cm", 'nothing_dropped': "floor ['ginger_ale_0'], tipped []"}

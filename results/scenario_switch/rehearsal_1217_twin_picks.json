@@ -1,0 +1,457 @@
+{
+ "args": {
+  "out": "/private/tmp/claude-501/s/651001242179/scratchpad/r4.json",
+  "rally": "dry",
+  "nav": "twin",
+  "picks": "twin",
+  "play_s": 3.0,
+  "follow_s": 4.0
+ },
+ "timeline": [
+  {
+   "t": 2.275,
+   "what": "auto start",
+   "active": "social",
+   "rss_mb": 699.0,
+   "total_s": 2.225
+  },
+  {
+   "t": 2.307,
+   "what": "said \"Hey, let's play ping pong\"",
+   "active": "social",
+   "rss_mb": 699.3,
+   "reply": "Yes! Let's play.",
+   "turn_s": 0.016
+  },
+  {
+   "t": 4.662,
+   "what": "ping pong running",
+   "active": "ping_pong",
+   "rss_mb": 935.7,
+   "waited_s": 2.34
+  },
+  {
+   "t": 7.679,
+   "what": "rally status",
+   "active": "ping_pong",
+   "rss_mb": 673.9,
+   "status": "stance (2/4, 0 s, dry)"
+  },
+  {
+   "t": 7.81,
+   "what": "rally stopped",
+   "active": "ping_pong",
+   "rss_mb": 674.3,
+   "waited_s": 0.043
+  },
+  {
+   "t": 7.873,
+   "what": "back to social",
+   "active": "social",
+   "rss_mb": 674.4,
+   "waited_s": 0.011
+  },
+  {
+   "t": 7.893,
+   "what": "stop word",
+   "active": "social",
+   "rss_mb": 674.4,
+   "stop_call_ms": 2.35
+  },
+  {
+   "t": 7.942,
+   "what": "said 'Can you clean up the table?'",
+   "active": "social",
+   "rss_mb": 674.6,
+   "reply": "Okay, to the table.",
+   "turn_s": 0.03
+  },
+  {
+   "t": 8.577,
+   "what": "at the table",
+   "active": "demo1_tabletop",
+   "rss_mb": 1024.3,
+   "waited_s": 0.597
+  },
+  {
+   "t": 159.209,
+   "what": "said 'Finish cleaning up the table, and then follow me'",
+   "active": "demo1_tabletop",
+   "rss_mb": 221.6,
+   "reply": "Sure. Let me take a look. The thing is in. The table's clear; I'll follow you now.",
+   "turn_s": 150.584
+  },
+  {
+   "t": 159.235,
+   "what": "table after the turn",
+   "active": "demo1_tabletop",
+   "rss_mb": 221.7,
+   "missing": [],
+   "delivered": [
+    "everything",
+    "everything"
+   ]
+  },
+  {
+   "t": 159.347,
+   "what": "follow scenario active",
+   "active": "follow",
+   "rss_mb": 223.3,
+   "waited_s": 0.09
+  },
+  {
+   "t": 159.374,
+   "what": "follow process started",
+   "active": "follow",
+   "rss_mb": 223.4,
+   "waited_s": 0.0
+  },
+  {
+   "t": 159.398,
+   "what": "follow start receipt",
+   "active": "follow",
+   "rss_mb": 223.4,
+   "started": [
+    {
+     "name": "follow",
+     "status": "done",
+     "say": "Following you."
+    }
+   ]
+  },
+  {
+   "t": 163.427,
+   "what": "follow status",
+   "active": "follow",
+   "rss_mb": 184.9,
+   "status": "follow, 4 s"
+  },
+  {
+   "t": 163.491,
+   "what": "follow stopped",
+   "active": "follow",
+   "rss_mb": 185.4,
+   "waited_s": 0.03
+  },
+  {
+   "t": 163.528,
+   "what": "back to the table",
+   "active": "demo1_tabletop",
+   "rss_mb": 185.4,
+   "waited_s": 0.015
+  },
+  {
+   "t": 163.551,
+   "what": "stop word",
+   "active": "demo1_tabletop",
+   "rss_mb": 185.4,
+   "stop_call_ms": 1.8
+  }
+ ],
+ "switches": [
+  {
+   "from": null,
+   "to": "social",
+   "why": "session start",
+   "ok": true,
+   "refused": "",
+   "steps_s": {
+    "wait_turn": 0.0,
+    "stop_prev": 0.0,
+    "models": 0.0,
+    "models_est_thor": 0.0,
+    "posture": 0.0,
+    "posture_est_thor": 2.0,
+    "session": 2.216,
+    "activate": 0.0,
+    "processes": 0.0
+   },
+   "total_s": 2.225,
+   "built": true,
+   "models": {
+    "loaded": [],
+    "kept": [],
+    "evicted": [],
+    "refused": null,
+    "est_s": 0.0,
+    "s": 0.0,
+    "used": {
+     "gpu_gb": 0,
+     "cpu_cores": 0,
+     "ram_gb": 0,
+     "gpu_gb_with_resident": 11.3
+    }
+   },
+   "started": [],
+   "rss_mb": {
+    "before": 46.9,
+    "after": 699.0
+   }
+  },
+  {
+   "from": "social",
+   "to": "ping_pong",
+   "why": "brain",
+   "ok": true,
+   "refused": "",
+   "steps_s": {
+    "wait_turn": 0.0,
+    "stop_prev": 0.0,
+    "models": 0.0,
+    "models_est_thor": 0.0,
+    "posture": 0.0,
+    "posture_est_thor": 4.0,
+    "session": 2.325,
+    "activate": 0.0,
+    "processes": 0.002
+   },
+   "total_s": 2.351,
+   "built": true,
+   "models": {
+    "loaded": [],
+    "kept": [],
+    "evicted": [],
+    "refused": null,
+    "est_s": 0.0,
+    "s": 0.0,
+    "used": {
+     "gpu_gb": 0.4,
+     "cpu_cores": 2.0,
+     "ram_gb": 0.3,
+     "gpu_gb_with_resident": 11.7
+    }
+   },
+   "started": [
+    {
+     "name": "rally",
+     "status": "done",
+     "say": "Started the rally (dry): setup -> stance -> returns -> rally."
+    }
+   ],
+   "rss_mb": {
+    "before": 699.2,
+    "after": 935.7
+   }
+  },
+  {
+   "from": "ping_pong",
+   "to": "social",
+   "why": "stop word: 'stop'",
+   "ok": true,
+   "refused": "",
+   "steps_s": {
+    "wait_turn": 0.0,
+    "stop_prev": 0.0,
+    "models": 0.0,
+    "models_est_thor": 0.0,
+    "posture": 0.0,
+    "posture_est_thor": 2.0,
+    "session": 0.0,
+    "activate": 0.0,
+    "processes": 0.0
+   },
+   "total_s": 0.074,
+   "built": false,
+   "models": {
+    "loaded": [],
+    "kept": [],
+    "evicted": [],
+    "refused": null,
+    "est_s": 0.0,
+    "s": 0.0,
+    "used": {
+     "gpu_gb": 0,
+     "cpu_cores": 0,
+     "ram_gb": 0,
+     "gpu_gb_with_resident": 11.3
+    }
+   },
+   "started": [],
+   "rss_mb": {
+    "before": 674.2,
+    "after": 674.3
+   }
+  },
+  {
+   "from": "social",
+   "to": "demo1_tabletop",
+   "why": "brain",
+   "ok": true,
+   "refused": "",
+   "steps_s": {
+    "wait_turn": 0.0,
+    "stop_prev": 0.0,
+    "models": 0.001,
+    "models_est_thor": 21.5,
+    "posture": 0.0,
+    "posture_est_thor": 2.5,
+    "session": 0.558,
+    "activate": 0.0,
+    "processes": 0.0
+   },
+   "total_s": 0.611,
+   "built": true,
+   "models": {
+    "loaded": [
+     {
+      "name": "sam3_eyes",
+      "s": 20.0,
+      "measured": false,
+      "rss_mb": 0.0
+     },
+     {
+      "name": "grasp_rehearsal",
+      "s": 1.5,
+      "measured": false,
+      "rss_mb": 0.0
+     }
+    ],
+    "kept": [],
+    "evicted": [],
+    "refused": null,
+    "est_s": 21.5,
+    "s": 0.001,
+    "used": {
+     "gpu_gb": 3.5,
+     "cpu_cores": 1.0,
+     "ram_gb": 0.0,
+     "gpu_gb_with_resident": 14.8
+    }
+   },
+   "started": [],
+   "rss_mb": {
+    "before": 674.6,
+    "after": 1022.0
+   }
+  },
+  {
+   "from": "demo1_tabletop",
+   "to": "follow",
+   "why": "after demo1_tabletop finished (brain)",
+   "ok": true,
+   "refused": "",
+   "steps_s": {
+    "wait_turn": 0.0,
+    "stop_prev": 0.0,
+    "models": 0.0,
+    "models_est_thor": 0.5,
+    "posture": 0.0,
+    "posture_est_thor": 1.5,
+    "session": 0.0,
+    "activate": 0.001,
+    "processes": 0.002
+   },
+   "total_s": 0.031,
+   "built": false,
+   "models": {
+    "loaded": [
+     {
+      "name": "person_track",
+      "s": 0.5,
+      "measured": false,
+      "rss_mb": 0.0
+     }
+    ],
+    "kept": [],
+    "evicted": [],
+    "refused": null,
+    "est_s": 0.5,
+    "s": 0.0,
+    "used": {
+     "gpu_gb": 3.5,
+     "cpu_cores": 1.3,
+     "ram_gb": 0.0,
+     "gpu_gb_with_resident": 14.8
+    }
+   },
+   "started": [
+    {
+     "name": "follow",
+     "status": "done",
+     "say": "Following you."
+    }
+   ],
+   "rss_mb": {
+    "before": 221.7,
+    "after": 223.1
+   }
+  },
+  {
+   "from": "follow",
+   "to": "demo1_tabletop",
+   "why": "stop word: 'stop'",
+   "ok": true,
+   "refused": "",
+   "steps_s": {
+    "wait_turn": 0.0,
+    "stop_prev": 0.016,
+    "models": 0.0,
+    "models_est_thor": 0.0,
+    "posture": 0.0,
+    "posture_est_thor": 2.5,
+    "session": 0.0,
+    "activate": 0.001,
+    "processes": 0.0
+   },
+   "total_s": 0.041,
+   "built": false,
+   "models": {
+    "loaded": [],
+    "kept": [
+     "sam3_eyes",
+     "grasp_rehearsal"
+    ],
+    "evicted": [],
+    "refused": null,
+    "est_s": 0.0,
+    "s": 0.0,
+    "used": {
+     "gpu_gb": 3.5,
+     "cpu_cores": 1.3,
+     "ram_gb": 0.0,
+     "gpu_gb_with_resident": 14.8
+    }
+   },
+   "started": [],
+   "rss_mb": {
+    "before": 185.2,
+    "after": 185.4
+   }
+  }
+ ],
+ "said": [
+  [
+   "Hey, let's play ping pong",
+   " Yes! Let's play."
+  ],
+  [
+   "Can you clean up the table?",
+   " Okay, to the table."
+  ],
+  [
+   "Finish cleaning up the table, and then follow me",
+   " Sure. Let me take a look. The thing is in. The table's clear; I'll follow you now."
+  ]
+ ],
+ "cpu_s": 92.08,
+ "max_rss_mb": 1372.8,
+ "manager_ended": [
+  {
+   "id": 1,
+   "name": "rally",
+   "status": "stopped",
+   "say": "stopped in stance: stop word: 'stop'",
+   "s": 3.16,
+   "args": {}
+  },
+  {
+   "id": 2,
+   "name": "follow",
+   "status": "stopped",
+   "say": "follow stopped: cancelled",
+   "s": 4.17,
+   "args": {}
+  }
+ ],
+ "log": "/var/folders/t1/88wv8vgd7wvcqg019nrx2j1r0000gn/T/switch_rehearsal_pz0qq1d9/rehearsal.log"
+}

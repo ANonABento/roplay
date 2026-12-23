@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RoPlay teleop</title>
+<style>
+  body { font: 18px/1.4 system-ui, sans-serif; margin: 0; padding: 20px; background: #14161a; color: #e8e8e8; }
+  h1 { font-size: 22px; margin: 0 0 12px; }
+  button { font: inherit; padding: 14px 22px; margin: 6px 6px 6px 0; border: 0; border-radius: 8px; background: #2f6fde; color: #fff; }
+  button.alt { background: #3a3f48; }
+  button:disabled { background: #555; color: #999; }
+  #status { white-space: pre-wrap; background: #1d2026; padding: 12px; border-radius: 8px; margin: 12px 0; min-height: 4.2em; }
+  #view { max-width: 640px; width: 100%; background: #000; border-radius: 8px; image-rendering: auto; }
+  #pad { width: 320px; height: 240px; background: #22262d; border-radius: 8px; touch-action: none; margin: 8px 0; position: relative; }
+  #pad span { position: absolute; left: 8px; top: 6px; font-size: 13px; color: #9aa; }
+  table { border-collapse: collapse; font-size: 15px; } td { padding: 2px 14px 2px 0; }
+  .warn { color: #ffb454; }
+</style>
+</head>
+<body>
+<h1>RoPlay teleop</h1>
+<div id="status">connecting ...</div>
+<button id="enter" disabled>Enter (headset)</button>
+<button id="desk" class="alt">Desk mode (no headset)</button>
+<div id="note" class="warn"></div>
+<img id="view" alt="">
+<div id="deskui" hidden>
+  <div id="pad"><span>drag: forward / sideways &nbsp; wheel: up / down &nbsp; hold Space: clutch &nbsp; G: gripper</span></div>
+  <button data-sig="start">Start (A)</button><button data-sig="stop" class="alt">Stop (B)</button>
+  <button data-sig="ok">OK (X)</button><button data-sig="not_ok" class="alt">Not OK (Y)</button>
+  <button data-sig="next_layout" class="alt">Next layout</button>
+</div>
+<table>
+  <tr><td>right grip (hold)</td><td>clutch: the arm follows your hand only while held</td></tr>
+  <tr><td>right trigger</td><td>gripper</td></tr>
+  <tr><td>right A / B</td><td>start / stop an episode</td></tr>
+  <tr><td>left X / Y</td><td>mark it ok / not ok</td></tr>
+  <tr><td>left stick click</td><td>next layout (the box was moved)</td></tr>
+</table>
+<script src="/static/teleop.js"></script>
+</body>
+</html>

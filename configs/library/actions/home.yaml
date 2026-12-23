@@ -1,0 +1,38 @@
+name: home
+summary: "Bring the arms back to the start pose: after a run (straight hand move + joint glide), after a software failure (straight up 6 cm first: recover), or on RESET from the console (home.py go)."
+tool: null  # not a decider tool: run by pick_place / the session after a task, by --recover, and by the console's RESET
+inputs:
+  home: "the start pose (arm joints): the run's own start, $ROPLAY_DATA/a1/last_home.json (--recover) or a named pose in poses.json (home.py)"
+outputs:
+  result: "home_ok, home_why / home_stopped; recover: per-arm up error; home.py: RESULT json"
+preconditions:
+  - "not holding an item (a failed drop leaves the arm where it is)"
+  - "an operator STOP / safety violation leaves the arm where it is until the operator asks (--recover / RESET)"
+  - "home.py: a saved pose (no guessed pose: START locked, RESET refuses)"
+postconditions:
+  - "arms at the start pose within 0.01 rad (home.py check: 0.03 rad worst joint)"
+success_check:
+  twin: "rehearse_recover: home_ok, no contacts (hits) and the worst joint within 0.02 rad of home"
+  real: "home_ok from the run log; a joint move home is refused if any pose along it passes too close to something (joint_path_gap)"
+safety:
+  mode: rehearse
+  guards: [twin_rehearsal, planner_clearance, motion_gate, speed_cap, joint_limits, safety_receipt]
+implementations:
+  - id: planner_home
+    version: 4f04a27
+    gripper_profile: agibot_g2_omnipicker
+    code: ["roplay/sim/rehearse.py:recover", "roplay/sim/rehearse.py:rehearse_recover", "roplay/sim/rehearse.py:_home", "roplay/runtime/g2/pick_place.py:main"]
+    pre_check: true
+    twin_eval: []
+    real:
+      - {successes: 9, n: 9, version: "2026-12-01..02 (commit not logged)", scope: "home after each A1 real run that got far enough to go home (home_ok)", source: "data/robot/thor_logs/a1/*.json (real.home_ok)"}
+  - id: home_py
+    version: 4f04a27
+    gripper_profile: agibot_g2_omnipicker
+    code: ["roplay/runtime/g2/home.py:main", "roplay/runtime/g2/home.py:minjerk"]
+    pre_check: false
+    safety_mode: monitor
+    safety_guards: [motion_gate, speed_cap]
+    twin_eval: []
+    real: []
+    note: "Straight min-jerk joint move at <= 0.3 rad/s (GO_VEL), gate-checked every tick; no twin pre-check (console RESET). No rate recorded."

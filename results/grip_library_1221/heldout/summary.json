@@ -1,0 +1,88 @@
+{
+ "summary": {
+  "off": {
+   "cases": 205,
+   "passed": 110,
+   "first_try_passed": 98,
+   "tries_per_case": 1.4,
+   "tries_per_passed": 1.127,
+   "rehearse_s_median": 3.15,
+   "rehearse_s_mean": 3.07
+  },
+  "on": {
+   "cases": 205,
+   "passed": 111,
+   "first_try_passed": 105,
+   "tries_per_case": 1.361,
+   "tries_per_passed": 1.072,
+   "rehearse_s_median": 3.11,
+   "rehearse_s_mean": 3.02,
+   "vs_off": {
+    "won": [
+     "demo:900025:can_0",
+     "demo:900027:bottle_0",
+     "demo:900033:bottle_1",
+     "stationary:900046:can_0"
+    ],
+    "lost": [
+     "demo:900053:bottle_1",
+     "stationary:900040:bottle_0",
+     "stationary:900042:can_0"
+    ],
+    "fewer_tries": 11,
+    "more_tries": 3,
+    "first_grip_changed": 44,
+    "rehearse_s_delta_mean": -0.04,
+    "mcnemar_p": 1.0
+   }
+  },
+  "hold_kind": {
+   "cases": 205,
+   "passed": 108,
+   "first_try_passed": 97,
+   "tries_per_case": 1.4,
+   "tries_per_passed": 1.12,
+   "rehearse_s_median": 3.26,
+   "rehearse_s_mean": 3.15,
+   "vs_off": {
+    "won": [],
+    "lost": [
+     "stationary:900020:can_0",
+     "stationary:900042:can_0"
+    ],
+    "fewer_tries": 2,
+    "more_tries": 1,
+    "first_grip_changed": 4,
+    "rehearse_s_delta_mean": 0.09,
+    "mcnemar_p": 0.5
+   }
+  }
+ },
+ "by_kind": {
+  "can": {
+   "off": "33/46 pass, 1.20 tries",
+   "on": "34/46 pass, 1.09 tries",
+   "hold_kind": "31/46 pass, 1.20 tries"
+  },
+  "paper cup": {
+   "off": "1/38 pass, 1.76 tries",
+   "on": "1/38 pass, 1.76 tries",
+   "hold_kind": "1/38 pass, 1.76 tries"
+  },
+  "bottle": {
+   "off": "39/46 pass, 1.43 tries",
+   "on": "39/46 pass, 1.39 tries",
+   "hold_kind": "39/46 pass, 1.43 tries"
+  },
+  "sock roll": {
+   "off": "19/39 pass, 1.38 tries",
+   "on": "19/39 pass, 1.38 tries",
+   "hold_kind": "19/39 pass, 1.38 tries"
+  },
+  "cube": {
+   "off": "18/36 pass, 1.25 tries",
+   "on": "18/36 pass, 1.22 tries",
+   "hold_kind": "18/36 pass, 1.25 tries"
+  }
+ }
+}

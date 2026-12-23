@@ -1,0 +1,1418 @@
+{
+ "paddle": {
+  "mass_kg": 0.1785,
+  "com_from_tcp_m": 0.0958,
+  "I_y_tcp_kgm2": 0.002646,
+  "gravity_worst_Nm": 0.168
+ },
+ "hand_push_Nm": [
+  0.3,
+  0.5
+ ],
+ "rows": [
+  {
+   "hold": "sleeve_now",
+   "squeeze": "force 0.85",
+   "N": 25.5,
+   "mu": 0.6,
+   "mu_case": "low",
+   "kind": "friction",
+   "cap_Nm": 0.191,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 10.48,
+     "residual_deg": 10.48,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 14.58,
+     "residual_deg": 14.58,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 16.48,
+     "residual_deg": 16.48,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "sleeve_now",
+   "squeeze": "force 0.85",
+   "N": 25.5,
+   "mu": 0.85,
+   "mu_case": "nom",
+   "kind": "friction",
+   "cap_Nm": 0.27,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 11.12,
+     "residual_deg": 11.12,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 14.54,
+     "residual_deg": 14.54,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "sleeve_now",
+   "squeeze": "force 0.85",
+   "N": 25.5,
+   "mu": 1.0,
+   "mu_case": "high",
+   "kind": "friction",
+   "cap_Nm": 0.318,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 13.8,
+     "residual_deg": 13.8,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "sleeve_now",
+   "squeeze": "force 1.0",
+   "N": 30.0,
+   "mu": 0.6,
+   "mu_case": "low",
+   "kind": "friction",
+   "cap_Nm": 0.225,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 13.08,
+     "residual_deg": 13.08,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 15.53,
+     "residual_deg": 15.53,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "sleeve_now",
+   "squeeze": "force 1.0",
+   "N": 30.0,
+   "mu": 0.85,
+   "mu_case": "nom",
+   "kind": "friction",
+   "cap_Nm": 0.318,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 13.8,
+     "residual_deg": 13.8,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "sleeve_now",
+   "squeeze": "force 1.0",
+   "N": 30.0,
+   "mu": 1.0,
+   "mu_case": "high",
+   "kind": "friction",
+   "cap_Nm": 0.374,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 12.95,
+     "residual_deg": 12.95,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "sleeve_now",
+   "squeeze": "crept (~8 N)",
+   "N": 8.0,
+   "mu": 0.6,
+   "mu_case": "low",
+   "kind": "friction",
+   "cap_Nm": 0.06,
+   "holds_gravity": false,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 21.12,
+     "residual_deg": 21.12,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 24.65,
+     "residual_deg": 24.65,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 30.62,
+     "residual_deg": 30.62,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "sleeve_now",
+   "squeeze": "crept (~8 N)",
+   "N": 8.0,
+   "mu": 0.85,
+   "mu_case": "nom",
+   "kind": "friction",
+   "cap_Nm": 0.084,
+   "holds_gravity": false,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 17.78,
+     "residual_deg": 17.78,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 20.29,
+     "residual_deg": 20.29,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 24.31,
+     "residual_deg": 24.31,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "sleeve_now",
+   "squeeze": "crept (~8 N)",
+   "N": 8.0,
+   "mu": 1.0,
+   "mu_case": "high",
+   "kind": "friction",
+   "cap_Nm": 0.099,
+   "holds_gravity": false,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 16.67,
+     "residual_deg": 16.67,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 18.8,
+     "residual_deg": 18.8,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 22.2,
+     "residual_deg": 22.2,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "bare",
+   "squeeze": "force 0.85",
+   "N": 25.5,
+   "mu": 0.3,
+   "mu_case": "low",
+   "kind": "friction",
+   "cap_Nm": 0.076,
+   "holds_gravity": false,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 18.6,
+     "residual_deg": 18.6,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 21.44,
+     "residual_deg": 21.44,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 26.09,
+     "residual_deg": 26.09,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "bare",
+   "squeeze": "force 0.85",
+   "N": 25.5,
+   "mu": 0.425,
+   "mu_case": "nom",
+   "kind": "friction",
+   "cap_Nm": 0.108,
+   "holds_gravity": false,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 16.13,
+     "residual_deg": 16.13,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 18.09,
+     "residual_deg": 18.09,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 21.37,
+     "residual_deg": 21.37,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "bare",
+   "squeeze": "force 0.85",
+   "N": 25.5,
+   "mu": 0.6,
+   "mu_case": "high",
+   "kind": "friction",
+   "cap_Nm": 0.153,
+   "holds_gravity": false,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 13.0,
+     "residual_deg": 13.0,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 15.74,
+     "residual_deg": 15.74,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 17.97,
+     "residual_deg": 17.97,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "bare",
+   "squeeze": "force 1.0",
+   "N": 30.0,
+   "mu": 0.3,
+   "mu_case": "low",
+   "kind": "friction",
+   "cap_Nm": 0.09,
+   "holds_gravity": false,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 17.3,
+     "residual_deg": 17.3,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 19.73,
+     "residual_deg": 19.73,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 23.49,
+     "residual_deg": 23.49,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "bare",
+   "squeeze": "force 1.0",
+   "N": 30.0,
+   "mu": 0.425,
+   "mu_case": "nom",
+   "kind": "friction",
+   "cap_Nm": 0.128,
+   "holds_gravity": false,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 14.88,
+     "residual_deg": 14.88,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 16.88,
+     "residual_deg": 16.88,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 19.51,
+     "residual_deg": 19.51,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "bare",
+   "squeeze": "force 1.0",
+   "N": 30.0,
+   "mu": 0.6,
+   "mu_case": "high",
+   "kind": "friction",
+   "cap_Nm": 0.18,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 11.12,
+     "residual_deg": 11.12,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 14.88,
+     "residual_deg": 14.88,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 16.73,
+     "residual_deg": 16.73,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "bare",
+   "squeeze": "crept (~8 N)",
+   "N": 8.0,
+   "mu": 0.3,
+   "mu_case": "low",
+   "kind": "friction",
+   "cap_Nm": 0.024,
+   "holds_gravity": false,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 37.74,
+     "residual_deg": 37.74,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 46.13,
+     "residual_deg": 46.13,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 61.56,
+     "residual_deg": 61.56,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "bare",
+   "squeeze": "crept (~8 N)",
+   "N": 8.0,
+   "mu": 0.425,
+   "mu_case": "nom",
+   "kind": "friction",
+   "cap_Nm": 0.034,
+   "holds_gravity": false,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 29.62,
+     "residual_deg": 29.62,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 35.68,
+     "residual_deg": 35.68,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 45.78,
+     "residual_deg": 45.78,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "bare",
+   "squeeze": "crept (~8 N)",
+   "N": 8.0,
+   "mu": 0.6,
+   "mu_case": "high",
+   "kind": "friction",
+   "cap_Nm": 0.048,
+   "holds_gravity": false,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 23.96,
+     "residual_deg": 23.96,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 28.12,
+     "residual_deg": 28.12,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 35.68,
+     "residual_deg": 35.68,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "flatcaps",
+   "squeeze": "force 0.85",
+   "N": 25.5,
+   "mu": 0.6,
+   "mu_case": "low",
+   "kind": "friction",
+   "cap_Nm": 0.246,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 12.16,
+     "residual_deg": 12.16,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 14.99,
+     "residual_deg": 14.99,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "flatcaps",
+   "squeeze": "force 0.85",
+   "N": 25.5,
+   "mu": 0.85,
+   "mu_case": "nom",
+   "kind": "friction",
+   "cap_Nm": 0.349,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 13.48,
+     "residual_deg": 13.48,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "flatcaps",
+   "squeeze": "force 0.85",
+   "N": 25.5,
+   "mu": 1.0,
+   "mu_case": "high",
+   "kind": "friction",
+   "cap_Nm": 0.41,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 12.12,
+     "residual_deg": 12.12,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "flatcaps",
+   "squeeze": "force 1.0",
+   "N": 30.0,
+   "mu": 0.6,
+   "mu_case": "low",
+   "kind": "friction",
+   "cap_Nm": 0.289,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 10.35,
+     "residual_deg": 10.35,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 14.16,
+     "residual_deg": 14.16,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "flatcaps",
+   "squeeze": "force 1.0",
+   "N": 30.0,
+   "mu": 0.85,
+   "mu_case": "nom",
+   "kind": "friction",
+   "cap_Nm": 0.41,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 12.12,
+     "residual_deg": 12.12,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "flatcaps",
+   "squeeze": "force 1.0",
+   "N": 30.0,
+   "mu": 1.0,
+   "mu_case": "high",
+   "kind": "friction",
+   "cap_Nm": 0.482,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 10.36,
+     "residual_deg": 10.36,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "flatcaps",
+   "squeeze": "crept (~8 N)",
+   "N": 8.0,
+   "mu": 0.6,
+   "mu_case": "low",
+   "kind": "friction",
+   "cap_Nm": 0.077,
+   "holds_gravity": false,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 18.64,
+     "residual_deg": 18.64,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 21.38,
+     "residual_deg": 21.38,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 25.8,
+     "residual_deg": 25.8,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "flatcaps",
+   "squeeze": "crept (~8 N)",
+   "N": 8.0,
+   "mu": 0.85,
+   "mu_case": "nom",
+   "kind": "friction",
+   "cap_Nm": 0.109,
+   "holds_gravity": false,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 16.08,
+     "residual_deg": 16.08,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 17.96,
+     "residual_deg": 17.96,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 21.36,
+     "residual_deg": 21.36,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "flatcaps",
+   "squeeze": "crept (~8 N)",
+   "N": 8.0,
+   "mu": 1.0,
+   "mu_case": "high",
+   "kind": "friction",
+   "cap_Nm": 0.128,
+   "holds_gravity": false,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 14.89,
+     "residual_deg": 14.89,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 16.72,
+     "residual_deg": 16.72,
+     "slips": true
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 19.46,
+     "residual_deg": 19.46,
+     "slips": true
+    }
+   ]
+  },
+  {
+   "hold": "lipcaps",
+   "squeeze": "force 0.85",
+   "N": 25.5,
+   "mu": 0.35,
+   "mu_case": "low",
+   "kind": "stop",
+   "cap_Nm": 0.144,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lipcaps",
+   "squeeze": "force 0.85",
+   "N": 25.5,
+   "mu": 0.45,
+   "mu_case": "nom",
+   "kind": "stop",
+   "cap_Nm": 0.185,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lipcaps",
+   "squeeze": "force 0.85",
+   "N": 25.5,
+   "mu": 0.6,
+   "mu_case": "high",
+   "kind": "stop",
+   "cap_Nm": 0.246,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lipcaps",
+   "squeeze": "force 1.0",
+   "N": 30.0,
+   "mu": 0.35,
+   "mu_case": "low",
+   "kind": "stop",
+   "cap_Nm": 0.169,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lipcaps",
+   "squeeze": "force 1.0",
+   "N": 30.0,
+   "mu": 0.45,
+   "mu_case": "nom",
+   "kind": "stop",
+   "cap_Nm": 0.217,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lipcaps",
+   "squeeze": "force 1.0",
+   "N": 30.0,
+   "mu": 0.6,
+   "mu_case": "high",
+   "kind": "stop",
+   "cap_Nm": 0.289,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lipcaps",
+   "squeeze": "crept (~8 N)",
+   "N": 8.0,
+   "mu": 0.35,
+   "mu_case": "low",
+   "kind": "stop",
+   "cap_Nm": 0.045,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lipcaps",
+   "squeeze": "crept (~8 N)",
+   "N": 8.0,
+   "mu": 0.45,
+   "mu_case": "nom",
+   "kind": "stop",
+   "cap_Nm": 0.058,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lipcaps",
+   "squeeze": "crept (~8 N)",
+   "N": 8.0,
+   "mu": 0.6,
+   "mu_case": "high",
+   "kind": "stop",
+   "cap_Nm": 0.077,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 2.0,
+     "residual_deg": 2.0,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lock",
+   "squeeze": "force 0.85",
+   "N": 25.5,
+   "mu": 0.35,
+   "mu_case": "low",
+   "kind": "stop",
+   "cap_Nm": 0.12,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lock",
+   "squeeze": "force 0.85",
+   "N": 25.5,
+   "mu": 0.5,
+   "mu_case": "nom",
+   "kind": "stop",
+   "cap_Nm": 0.172,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lock",
+   "squeeze": "force 0.85",
+   "N": 25.5,
+   "mu": 0.7,
+   "mu_case": "high",
+   "kind": "stop",
+   "cap_Nm": 0.24,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lock",
+   "squeeze": "force 1.0",
+   "N": 30.0,
+   "mu": 0.35,
+   "mu_case": "low",
+   "kind": "stop",
+   "cap_Nm": 0.141,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lock",
+   "squeeze": "force 1.0",
+   "N": 30.0,
+   "mu": 0.5,
+   "mu_case": "nom",
+   "kind": "stop",
+   "cap_Nm": 0.202,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lock",
+   "squeeze": "force 1.0",
+   "N": 30.0,
+   "mu": 0.7,
+   "mu_case": "high",
+   "kind": "stop",
+   "cap_Nm": 0.283,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 0.0,
+     "residual_deg": 0.0,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lock",
+   "squeeze": "crept (~8 N)",
+   "N": 8.0,
+   "mu": 0.35,
+   "mu_case": "low",
+   "kind": "stop",
+   "cap_Nm": 0.038,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lock",
+   "squeeze": "crept (~8 N)",
+   "N": 8.0,
+   "mu": 0.5,
+   "mu_case": "nom",
+   "kind": "stop",
+   "cap_Nm": 0.054,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    }
+   ]
+  },
+  {
+   "hold": "lock",
+   "squeeze": "crept (~8 N)",
+   "N": 8.0,
+   "mu": 0.7,
+   "mu_case": "high",
+   "kind": "stop",
+   "cap_Nm": 0.075,
+   "holds_gravity": true,
+   "pushes": [
+    {
+     "tau_Nm": 0.2,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.3,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    },
+    {
+     "tau_Nm": 0.5,
+     "peak_deg": 1.5,
+     "residual_deg": 1.5,
+     "slips": false
+    }
+   ]
+  }
+ ],
+ "holds": {
+  "sleeve_now": {
+   "mu": 0.85,
+   "mu_range": [
+    0.6,
+    1.0
+   ],
+   "kind": "friction",
+   "why": "TPU 95A on the fingers' rubber (assumed mu 0.85, run 7); pads squash ~10 mm (12-15) -> a 20 x 12 mm patch (estimate, 20 x 5 .. 20 x 25 plausible); the pocket does not engage (12-15)",
+   "r_patch_mm": 6.24
+  },
+  "bare": {
+   "mu": 0.425,
+   "mu_range": [
+    0.3,
+    0.6
+   ],
+   "kind": "friction",
+   "why": "run 8: the V tips' 20 mm end lines on the lacquered handle (mu 0.425, grip_realism.md)",
+   "r_patch_mm": 5.0
+  },
+  "flatcaps": {
+   "mu": 0.85,
+   "mu_range": [
+    0.6,
+    1.0
+   ],
+   "kind": "friction",
+   "why": "Route A: a TPU 95A face 20 x 22 mm on each finger, flat to the handle (the cap's wedge takes out the V); TPU on lacquered wood mu 0.85 assumed",
+   "r_patch_mm": 8.04
+  },
+  "lipcaps": {
+   "mu": 0.45,
+   "mu_range": [
+    0.35,
+    0.6
+   ],
+   "kind": "stop",
+   "backlash_deg": 2.0,
+   "why": "Route A+: PETG caps, lips 0.2 mm clear of the 26 mm handle over a 10 mm half-length = 1.15 deg, + ~0.8 deg (rounded handle edges, PETG / linkage compliance); PETG on wood mu 0.45",
+   "r_patch_mm": 8.04
+  },
+  "lock": {
+   "mu": 0.5,
+   "mu_range": [
+    0.35,
+    0.7
+   ],
+   "kind": "stop",
+   "backlash_deg": 1.5,
+   "why": "Route B: a PETG clamshell, fingertip slots 0.3 mm wider than the finger, 12 mm half-length engaged -> 1.4 deg; PETG on the fingers' rubber mu 0.5 assumed",
+   "r_patch_mm": 6.74
+  }
+ }
+}

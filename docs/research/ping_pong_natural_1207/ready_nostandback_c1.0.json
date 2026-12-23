@@ -1,0 +1,141 @@
+{
+ "cap": 1.0,
+ "balls": 60,
+ "planned": 53,
+ "library_seed": {
+  "fwd": 0.36,
+  "dy": 0.16,
+  "up": 0.28,
+  "pitch": 25,
+  "yaw": 0,
+  "seed": 6
+ },
+ "U_libseed": 0.7366149527140672,
+ "u_max": 0.9866149527140672,
+ "pick": "stroke41",
+ "pick_reach_in_time": 0.1320754716981132,
+ "pick_median_slack_s": 1.0802192903806407,
+ "pick_U": 0.8997564740772376,
+ "pick_features": {
+  "elbow_flex": 94.98425203225243,
+  "upper_arm_elev": 70.71469180801748,
+  "forearm_pitch": -19.652366880893876,
+  "wrist_dev": 81.6390483502552,
+  "tip_elev": -11.335741535724003,
+  "paddle_height": 0.2743682576223754,
+  "paddle_fwd": 0.2580062020075826,
+  "torso_lean": 20.623350996798212,
+  "free_elbow_flex": 72.50319114135247,
+  "free_hand_fwd": 0.3240057471711737,
+  "free_hand_drop": 0.3517736151305,
+  "trunk_yaw_deg": 9.041532439953646e-05
+ },
+ "q": {
+  "idx61_arm_r_joint1": -1.7698912046062627,
+  "idx62_arm_r_joint2": -0.37016246299379485,
+  "idx63_arm_r_joint3": 1.743864884436468,
+  "idx64_arm_r_joint4": -1.777685837086581,
+  "idx65_arm_r_joint5": 0.9598869220725682,
+  "idx66_arm_r_joint6": -0.2629125744036114,
+  "idx67_arm_r_joint7": 1.3691267044729951
+ },
+ "q_lib": {
+  "idx61_arm_r_joint1": -1.736945476562564,
+  "idx62_arm_r_joint2": -0.24575943380040438,
+  "idx63_arm_r_joint3": 1.8908256297184076,
+  "idx64_arm_r_joint4": -1.9519968347574561,
+  "idx65_arm_r_joint5": 0.6278177400196793,
+  "idx66_arm_r_joint6": -0.3071298041671672,
+  "idx67_arm_r_joint7": 1.0102741577778236
+ },
+ "blade_table": [
+  -1.442,
+  0.164,
+  0.274
+ ],
+ "face_table": [
+  1.0,
+  -0.008,
+  -0.024
+ ],
+ "posture": {
+  "idx01_body_joint1": -0.36,
+  "idx02_body_joint2": 0.72,
+  "idx03_body_joint3": 0.0,
+  "idx13_head_joint3": -0.36,
+  "idx21_arm_l_joint1": -2.018041395389246,
+  "idx22_arm_l_joint2": 1.4233778380107336,
+  "idx23_arm_l_joint3": 2.0166372076899504,
+  "idx24_arm_l_joint4": -1.3844542456794906,
+  "idx25_arm_l_joint5": -0.6642610666799439,
+  "idx26_arm_l_joint6": 0.045494173592672375,
+  "idx27_arm_l_joint7": 0.035307647968779256
+ },
+ "contact_U_median": 1.6188210510215082,
+ "fails": {
+  "no landing option": 7
+ },
+ "wall_s": 697.8,
+ "tradeoff_top": [
+  {
+   "name": "stroke23",
+   "reach": 0.321,
+   "slack": 0.577,
+   "U": 1.747
+  },
+  {
+   "name": "stroke26",
+   "reach": 0.302,
+   "slack": 0.542,
+   "U": 1.814
+  },
+  {
+   "name": "stroke32",
+   "reach": 0.283,
+   "slack": 0.37,
+   "U": 1.856
+  },
+  {
+   "name": "stroke40",
+   "reach": 0.283,
+   "slack": 0.373,
+   "U": 1.88
+  },
+  {
+   "name": "stroke47",
+   "reach": 0.264,
+   "slack": 0.242,
+   "U": 1.721
+  },
+  {
+   "name": "stroke50",
+   "reach": 0.264,
+   "slack": 0.616,
+   "U": 1.773
+  },
+  {
+   "name": "stroke38",
+   "reach": 0.264,
+   "slack": 0.25,
+   "U": 1.815
+  },
+  {
+   "name": "stroke16",
+   "reach": 0.264,
+   "slack": 0.425,
+   "U": 1.856
+  },
+  {
+   "name": "stroke48",
+   "reach": 0.226,
+   "slack": 0.292,
+   "U": 1.689
+  },
+  {
+   "name": "stroke42",
+   "reach": 0.226,
+   "slack": 0.652,
+   "U": 1.774
+  }
+ ]
+}

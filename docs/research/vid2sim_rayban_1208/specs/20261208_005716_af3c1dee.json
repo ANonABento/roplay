@@ -1,0 +1,443 @@
+{
+ "clip": "20261208_005716_af3c1dee",
+ "fps": 10.0,
+ "frames": 95,
+ "size": [
+  768,
+  1022
+ ],
+ "depth_mode": "none (2-D image + table homography)",
+ "take": {
+  "name": "20261208_005716_af3c1dee",
+  "success": true,
+  "steps": [
+   {
+    "action": "pick",
+    "item": "red can",
+    "target": "",
+    "hand": "left",
+    "start_s": 0.3,
+    "end_s": 3.8
+   },
+   {
+    "action": "pick",
+    "item": "white can",
+    "target": "",
+    "hand": "right",
+    "start_s": 1.0,
+    "end_s": 1.4
+   },
+   {
+    "action": "place",
+    "item": "white can",
+    "target": "grey tub",
+    "hand": "right",
+    "start_s": 1.4,
+    "end_s": 3.0
+   },
+   {
+    "action": "place",
+    "item": "red can",
+    "target": "grey tub",
+    "hand": "left",
+    "start_s": 3.8,
+    "end_s": 5.1
+   },
+   {
+    "action": "pick",
+    "item": "white can",
+    "target": "",
+    "hand": "right",
+    "start_s": 5.1,
+    "end_s": 5.4
+   },
+   {
+    "action": "pick",
+    "item": "teal can",
+    "target": "",
+    "hand": "left",
+    "start_s": 5.1,
+    "end_s": 6.0
+   },
+   {
+    "action": "place",
+    "item": "white can",
+    "target": "grey tub",
+    "hand": "right",
+    "start_s": 5.4,
+    "end_s": 8.2
+   },
+   {
+    "action": "place",
+    "item": "teal can",
+    "target": "grey tub",
+    "hand": "left",
+    "start_s": 6.0,
+    "end_s": 7.4
+   }
+  ]
+ },
+ "bimanual_overlap_s": 4.3,
+ "picks": [
+  {
+   "item": "white can",
+   "name": "can",
+   "names_votes": {
+    "can": 6.76
+   },
+   "spot": 0,
+   "hand": "right",
+   "target": "grey tub",
+   "release_confirmed": true,
+   "release_how": "item seen in the tub",
+   "t_reach": 1.0,
+   "t_grasp": 1.4,
+   "t_lift": 1.4,
+   "t_release": 3.0,
+   "reach_s": 0.4,
+   "reach_from": "rest",
+   "grasp_s": 0.0,
+   "transport_s": 1.6,
+   "approach": {
+    "heading_deg": -37.0,
+    "from": "from the right (moving left)",
+    "path_px": 226.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     -0.39,
+     -0.14,
+     0.91
+    ],
+    "roll_deg": 23.0,
+    "kind": "palm to the table (top/front)"
+   },
+   "aperture_cm": {
+    "at_grasp": 4.6,
+    "max_reach": 6.0
+   },
+   "head": {
+    "speed_reach": 0.099,
+    "speed_transport": 0.138,
+    "lean_at_grasp": 0.99,
+    "lean_at_release": 1.19
+   },
+   "audio_impact_near_release": [
+    2.95
+   ],
+   "_i": {
+    "reach": 10,
+    "grasp": 14,
+    "lift": 14,
+    "release": 30
+   },
+   "order": 1
+  },
+  {
+   "item": "red can",
+   "name": "can",
+   "names_votes": {
+    "can": 7.62
+   },
+   "spot": 1,
+   "hand": "left",
+   "target": "grey tub",
+   "release_confirmed": true,
+   "release_how": "item seen in the tub",
+   "t_reach": 0.3,
+   "t_grasp": 1.9,
+   "t_lift": 3.8,
+   "t_release": 5.1,
+   "reach_s": 1.6,
+   "reach_from": "view",
+   "grasp_s": 1.9,
+   "transport_s": 1.3,
+   "approach": {
+    "heading_deg": 25.0,
+    "from": "from the near side (straight out)",
+    "path_px": 33.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     0.26,
+     -0.49,
+     0.83
+    ],
+    "roll_deg": 17.0,
+    "kind": "palm to the table (top/front)"
+   },
+   "aperture_cm": {
+    "at_grasp": 7.1,
+    "max_reach": 7.1
+   },
+   "head": {
+    "speed_reach": 0.079,
+    "speed_transport": 0.056,
+    "lean_at_grasp": 1.09,
+    "lean_at_release": 1.18
+   },
+   "audio_impact_near_release": [
+    4.95
+   ],
+   "_i": {
+    "reach": 3,
+    "grasp": 19,
+    "lift": 38,
+    "release": 51
+   },
+   "order": 2
+  },
+  {
+   "item": "white can",
+   "name": "can",
+   "names_votes": {
+    "can": 11.59
+   },
+   "spot": 3,
+   "hand": "right",
+   "target": "grey tub",
+   "release_confirmed": true,
+   "release_how": "item seen in the tub",
+   "t_reach": 5.1,
+   "t_grasp": 5.3,
+   "t_lift": 5.4,
+   "t_release": 8.2,
+   "reach_s": 0.2,
+   "reach_from": "rest",
+   "grasp_s": 0.1,
+   "transport_s": 2.8,
+   "approach": {
+    "heading_deg": -124.0,
+    "from": "from the right (moving left)",
+    "path_px": 42.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     -0.76,
+     0.05,
+     0.65
+    ],
+    "roll_deg": 50.0,
+    "kind": "oblique, turned inward"
+   },
+   "aperture_cm": {
+    "at_grasp": 5.8,
+    "max_reach": 5.8
+   },
+   "head": {
+    "speed_reach": 0.009,
+    "speed_transport": 0.137,
+    "lean_at_grasp": 1.18,
+    "lean_at_release": 1.04
+   },
+   "audio_impact_near_release": [],
+   "_i": {
+    "reach": 51,
+    "grasp": 53,
+    "lift": 54,
+    "release": 82
+   },
+   "order": 3
+  },
+  {
+   "item": "teal can",
+   "name": "can",
+   "names_votes": {
+    "can": 22.93
+   },
+   "spot": 2,
+   "hand": "left",
+   "target": "grey tub",
+   "release_confirmed": true,
+   "release_how": "item seen in the tub",
+   "t_reach": 5.1,
+   "t_grasp": 5.4,
+   "t_lift": 6.0,
+   "t_release": 7.4,
+   "reach_s": 0.3,
+   "reach_from": "previous release",
+   "grasp_s": 0.6,
+   "transport_s": 1.4,
+   "approach": {
+    "heading_deg": -79.0,
+    "from": "from the right (moving left)",
+    "path_px": 139.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     0.57,
+     0.21,
+     0.79
+    ],
+    "roll_deg": 36.0,
+    "kind": "oblique, turned inward"
+   },
+   "aperture_cm": {
+    "at_grasp": 5.7,
+    "max_reach": 8.1
+   },
+   "head": {
+    "speed_reach": 0.01,
+    "speed_transport": 0.164,
+    "lean_at_grasp": 1.19,
+    "lean_at_release": 1.19
+   },
+   "audio_impact_near_release": [],
+   "_i": {
+    "reach": 51,
+    "grasp": 54,
+    "lift": 60,
+    "release": 74
+   },
+   "order": 4
+  }
+ ],
+ "spots": [
+  {
+   "id": 0,
+   "p": [
+    434.1,
+    584.5
+   ],
+   "size": 87.5,
+   "names": {
+    "can": 6.76
+   },
+   "seen": 7,
+   "state": "HHHHHHH.cc......................................",
+   "rejected": ""
+  },
+  {
+   "id": 1,
+   "p": [
+    174.1,
+    707.1
+   ],
+   "size": 97.7,
+   "names": {
+    "can": 7.62
+   },
+   "seen": 8,
+   "state": "HHcccHHHHHHccccccccc............       .cccccc..",
+   "rejected": ""
+  },
+  {
+   "id": 2,
+   "p": [
+    256.2,
+    531.3
+   ],
+   "size": 71.9,
+   "names": {
+    "can": 22.93
+   },
+   "seen": 28,
+   "state": "HHHHHHHHHHHHHHHHHHHHcHHHHHHcHHc.......c.........",
+   "rejected": ""
+  },
+  {
+   "id": 3,
+   "p": [
+    397.4,
+    763.5
+   ],
+   "size": 97.0,
+   "names": {
+    "can": 11.59
+   },
+   "seen": 27,
+   "state": "HHHHHHHHHHHHHHHHHHHHHHHHHHHc            ........",
+   "rejected": ""
+  },
+  {
+   "id": 4,
+   "p": [
+    -11.4,
+    440.7
+   ],
+   "size": 25.4,
+   "names": {},
+   "seen": 6,
+   "state": "    H.....                                      ",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 5,
+   "p": [
+    -41.7,
+    482.0
+   ],
+   "size": 41.2,
+   "names": {
+    "marker": 0.51
+   },
+   "seen": 4,
+   "state": "      HHH                                       ",
+   "rejected": ""
+  },
+  {
+   "id": 6,
+   "p": [
+    53.4,
+    136.4
+   ],
+   "size": 75.9,
+   "names": {},
+   "seen": 2,
+   "state": "........HH.     .............           ........",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 7,
+   "p": [
+    450.9,
+    152.8
+   ],
+   "size": 53.1,
+   "names": {},
+   "seen": 4,
+   "state": "........HH.H...H................................",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 8,
+   "p": [
+    89.5,
+    130.3
+   ],
+   "size": 39.9,
+   "names": {},
+   "seen": 2,
+   "state": "...........H   H...............        .........",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 9,
+   "p": [
+    649.3,
+    291.7
+   ],
+   "size": 35.9,
+   "names": {},
+   "seen": 4,
+   "state": ".............H..HHH.............................",
+   "rejected": "no hand on the spot before it emptied"
+  }
+ ],
+ "camera": {
+  "inlier_median": 0.96,
+  "bad_steps": 0,
+  "tub_drift_px": 51.7,
+  "head_speed_mean": 0.094,
+  "head_speed_p90": 0.197,
+  "lean_range": [
+   0.98,
+   1.2
+  ]
+ },
+ "audio_impacts": [
+  1.85,
+  2.95,
+  4.95
+ ]
+}

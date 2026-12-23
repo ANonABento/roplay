@@ -1,0 +1,5 @@
+# Fast-food counter: generic menu words (the role's real menu items belong in a smaller list of
+# their own, e.g. a venue or a task list, so this one stays reusable).
+words: [burger, cheeseburger, hamburger, fries, onion rings, chicken, chicken sandwich, wings, nuggets,
+        wrap, salad, Coke, Coca-Cola, cola, Sprite, lemonade, iced tea, smoothie, milkshake, sundae,
+        combo, meal, drinks, small, medium, large, menu, to go, for here, ketchup, no ice]

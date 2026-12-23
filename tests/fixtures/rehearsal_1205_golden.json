@@ -1,0 +1,992 @@
+{
+ "_note": "rehearse(record=True, prior=False) on the 12-05 looks, checked by tests/test_rehearsal_speed.py::test_recorded_looks_rehearse_exactly_as_before. Made before the rehearsal speed-up (g2-runtime 673f56a); regenerated on purpose for the motion re-timing (roplay/motion/timing.py, 2026-12-05): the same verdicts, grips, drops, tries, hits and violations, clearances within 0.2 mm; only times, samples and steps changed. Regenerate (ROPLAY_REGEN_GOLDEN=1) only when the planner, the gate or the motion timing change on purpose. Regenerated on purpose 2026-12-06 for the grip-realism merge (twin contact fitted to the 12-05 grips: pads mu 0.425, torsion 3 mm, ~25 N, pad x item pairs; pessimistic draws off; fast finger approach stops 10 mm short of the expected stall): cube_1205 PASS with r:side25@f2^7~ (f2~ drags the cube on the table in the carry), cube_right_1641 REFUSED (every side25 variant: the grip that slipped on the robot), cube_left_1446 PASS l:side50@f0^12~ as before.; cube_1205_snap(_probe) added 12-06 on the grip-realism merge onto g2-runtime 085a2c1 (fitted contact, planned way home): the cube from the 11-30 snapshot pose, lift probe off / on; regenerated on purpose 2026-12-12 for the pick fixes (docs/research/pick_fixes_1212.md: squeeze by item, hold line, low drop): the same verdicts, grips and tries; the drop now lets go inside the bin (cube_1205, _snap, _snap_probe r:spot3t3 -> r:low2t3; cube_right_1641 r:spot3 -> r:mid0; cube_left_1446 l:spot0t8 -> l:mid2t4), so times, paths and the drop's clearances moved",
+ "cube_1205/right": {
+  "ok": true,
+  "why": "done",
+  "hits": [],
+  "grip": "r:side25@f2^7~",
+  "drop": "r:low2t3",
+  "tries": [
+   {
+    "grip": "r:side25@f2~",
+    "ok": false,
+    "why": "drop failed: Missed obj_4 at lift: it slipped out. Gripper open, arm above the table."
+   },
+   {
+    "grip": "r:side25@f2^7~",
+    "ok": true,
+    "why": "done"
+   }
+  ],
+  "min_world_m": {
+   "start": {
+    "m": 0.0236,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:reach": {
+    "m": 0.0236,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:pre": {
+    "m": 0.0236,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:grasp": {
+    "m": 0.0235,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:close": {
+    "m": 0.0236,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:lift": {
+    "m": 0.0235,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "discard:carry": {
+    "m": 0.0235,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "discard:lower": {
+    "m": 0.0233,
+    "pair": "gripper_r_inner_link1|bin"
+   },
+   "discard:release": {
+    "m": 0.0213,
+    "pair": "gripper_r_inner_link2|bin"
+   },
+   "discard:rise": {
+    "m": 0.0217,
+    "pair": "gripper_r_inner_link2|bin"
+   },
+   "discard:retreat": {
+    "m": 0.0235,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "home": {
+    "m": 0.0235,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   }
+  },
+  "min_self_m": {
+   "start": {
+    "m": 0.0392,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "pick:reach": {
+    "m": 0.0391,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "pick:pre": {
+    "m": 0.0392,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "pick:grasp": {
+    "m": 0.0392,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "pick:close": {
+    "m": 0.0391,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "pick:lift": {
+    "m": 0.0391,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "discard:carry": {
+    "m": 0.0392,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "discard:lower": {
+    "m": 0.0392,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "discard:release": {
+    "m": 0.0392,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "discard:rise": {
+    "m": 0.0392,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "discard:retreat": {
+    "m": 0.0392,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "home": {
+    "m": 0.0392,
+    "pair": "arm_l_link3|body_link5"
+   }
+  },
+  "min_unseen_m": {
+   "start": {
+    "m": 0.04,
+    "pair": "body_link1|unseen space"
+   },
+   "pick:reach": {
+    "m": 0.0366,
+    "pair": "arm_r_link4|unseen space"
+   },
+   "pick:pre": {
+    "m": 0.02,
+    "pair": "arm_r_link5|unseen space"
+   },
+   "pick:grasp": {
+    "m": 0.0366,
+    "pair": "arm_r_link4|unseen space"
+   },
+   "discard:carry": {
+    "m": 0.04,
+    "pair": "arm_r_link5|unseen space"
+   },
+   "discard:retreat": {
+    "m": 0.04,
+    "pair": "arm_r_link5|unseen space"
+   }
+  },
+  "violations": [],
+  "steps": 14100,
+  "checks": 2924,
+  "t_sim_s": 28.7,
+  "traj_len": 647,
+  "traj_q_end": [
+   -1.382,
+   -1.537,
+   1.559,
+   -1.552,
+   -0.003,
+   0.001,
+   0.05,
+   -0.691
+  ],
+  "stages": [
+   [
+    0.5,
+    ""
+   ],
+   [
+    0.54,
+    "pick:reach:obj_4"
+   ],
+   [
+    7.58,
+    "pick:pre:obj_4"
+   ],
+   [
+    8.54,
+    "pick:grasp:obj_4"
+   ],
+   [
+    9.84,
+    "pick:close:obj_4"
+   ],
+   [
+    11.32,
+    "pick:lift:obj_4"
+   ],
+   [
+    12.48,
+    "discard:carry:obj_4"
+   ],
+   [
+    16.24,
+    "discard:lower:obj_4"
+   ],
+   [
+    19.11,
+    "discard:release:obj_4"
+   ],
+   [
+    19.15,
+    "discard:rise:obj_4"
+   ],
+   [
+    20.03,
+    "discard:retreat:obj_4"
+   ],
+   [
+    28.4,
+    ""
+   ]
+  ]
+ },
+ "cube_right_1641/right": {
+  "ok": true,
+  "why": "done",
+  "hits": [],
+  "grip": "r:side25@f1~",
+  "drop": "r:mid0",
+  "tries": [
+   {
+    "grip": "r:side25@f1^12~",
+    "ok": false,
+    "why": "drop failed: Missed obj_2 at lift: it slipped out. Gripper open, arm above the table."
+   },
+   {
+    "grip": "r:side25@f1~",
+    "ok": true,
+    "why": "done"
+   }
+  ],
+  "min_world_m": {
+   "start": {
+    "m": 0.0697,
+    "pair": "gripper_r_outer_link4|bin"
+   },
+   "pick:reach": {
+    "m": 0.0285,
+    "pair": "gripper_r_outer_link4|bin"
+   },
+   "pick:pre": {
+    "m": 0.0577,
+    "pair": "gripper_r_outer_link4|table_work"
+   },
+   "pick:grasp": {
+    "m": 0.0313,
+    "pair": "gripper_r_outer_link4|table_work"
+   },
+   "pick:close": {
+    "m": 0.0274,
+    "pair": "gripper_r_outer_link4|table_work"
+   },
+   "pick:lift": {
+    "m": 0.0274,
+    "pair": "gripper_r_outer_link4|table_work"
+   },
+   "discard:lower": {
+    "m": 0.0556,
+    "pair": "gripper_r_inner_link2|bin"
+   },
+   "discard:release": {
+    "m": 0.0557,
+    "pair": "gripper_r_inner_link2|bin"
+   },
+   "discard:rise": {
+    "m": 0.0563,
+    "pair": "gripper_r_inner_link2|bin"
+   },
+   "discard:retreat": {
+    "m": 0.0312,
+    "pair": "gripper_r_outer_link4|bin"
+   },
+   "home": {
+    "m": 0.0317,
+    "pair": "gripper_r_outer_link4|bin"
+   }
+  },
+  "min_self_m": {
+   "pick:pre": {
+    "m": 0.0386,
+    "pair": "arm_r_link7|body_link5"
+   },
+   "discard:carry": {
+    "m": 0.04,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "discard:lower": {
+    "m": 0.04,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "discard:release": {
+    "m": 0.04,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "discard:rise": {
+    "m": 0.04,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "discard:retreat": {
+    "m": 0.0186,
+    "pair": "arm_r_link3|body_link5"
+   }
+  },
+  "min_unseen_m": {
+   "start": {
+    "m": 0.04,
+    "pair": "body_link1|unseen space"
+   },
+   "pick:reach": {
+    "m": 0.0366,
+    "pair": "arm_r_link5|unseen space"
+   },
+   "pick:pre": {
+    "m": 0.0247,
+    "pair": "gripper_r_inner_link2|unseen space"
+   },
+   "pick:grasp": {
+    "m": 0.02,
+    "pair": "gripper_r_camera_link|unseen space"
+   },
+   "pick:close": {
+    "m": 0.0247,
+    "pair": "arm_r_link7|unseen space"
+   },
+   "pick:lift": {
+    "m": 0.0247,
+    "pair": "arm_r_link7|unseen space"
+   },
+   "discard:retreat": {
+    "m": 0.029,
+    "pair": "arm_r_link5|unseen space"
+   }
+  },
+  "violations": [],
+  "steps": 17620,
+  "checks": 3625,
+  "t_sim_s": 35.7,
+  "traj_len": 824,
+  "traj_q_end": [
+   -1.383,
+   -1.548,
+   1.566,
+   -1.566,
+   0.001,
+   -0.002,
+   0.051,
+   -0.672
+  ],
+  "stages": [
+   [
+    0.5,
+    ""
+   ],
+   [
+    0.54,
+    "pick:reach:obj_2"
+   ],
+   [
+    7.26,
+    "pick:pre:obj_2"
+   ],
+   [
+    8.58,
+    "pick:grasp:obj_2"
+   ],
+   [
+    10.18,
+    "pick:close:obj_2"
+   ],
+   [
+    11.86,
+    "pick:lift:obj_2"
+   ],
+   [
+    13.62,
+    "discard:carry:obj_2"
+   ],
+   [
+    20.06,
+    "discard:lower:obj_2"
+   ],
+   [
+    23.04,
+    "discard:release:obj_2"
+   ],
+   [
+    23.08,
+    "discard:rise:obj_2"
+   ],
+   [
+    24.0,
+    "discard:retreat:obj_2"
+   ],
+   [
+    35.44,
+    ""
+   ]
+  ]
+ },
+ "cube_left_1446/left": {
+  "ok": true,
+  "why": "done",
+  "hits": [],
+  "grip": "l:side50@f0^12~",
+  "drop": "l:mid2t4",
+  "tries": [
+   {
+    "grip": "l:side50@f0^12~",
+    "ok": true,
+    "why": "done"
+   }
+  ],
+  "min_world_m": {
+   "start": {
+    "m": 0.0745,
+    "pair": "arm_r_link5|table_work"
+   },
+   "pick:reach": {
+    "m": 0.0494,
+    "pair": "gripper_l_inner_link4|bin"
+   },
+   "pick:pre": {
+    "m": 0.0745,
+    "pair": "arm_r_link5|table_work"
+   },
+   "pick:grasp": {
+    "m": 0.0546,
+    "pair": "gripper_l_camera_link|table_work"
+   },
+   "pick:close": {
+    "m": 0.0545,
+    "pair": "gripper_l_camera_link|table_work"
+   },
+   "pick:lift": {
+    "m": 0.0549,
+    "pair": "gripper_l_camera_link|table_work"
+   },
+   "discard:carry": {
+    "m": 0.0744,
+    "pair": "arm_r_link5|table_work"
+   },
+   "discard:lower": {
+    "m": 0.0548,
+    "pair": "gripper_l_camera_link|bin"
+   },
+   "discard:release": {
+    "m": 0.0548,
+    "pair": "gripper_l_camera_link|bin"
+   },
+   "discard:rise": {
+    "m": 0.0552,
+    "pair": "gripper_l_camera_link|bin"
+   },
+   "discard:retreat": {
+    "m": 0.0298,
+    "pair": "gripper_l_outer_link4|bin"
+   },
+   "home": {
+    "m": 0.0745,
+    "pair": "arm_r_link5|table_work"
+   }
+  },
+  "min_self_m": {
+   "start": {
+    "m": 0.0399,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "pick:reach": {
+    "m": 0.0399,
+    "pair": "arm_l_link3|body_link5"
+   }
+  },
+  "min_unseen_m": {
+   "start": {
+    "m": 0.04,
+    "pair": "body_link1|unseen space"
+   },
+   "pick:reach": {
+    "m": 0.0247,
+    "pair": "arm_l_link5|unseen space"
+   },
+   "pick:pre": {
+    "m": 0.0247,
+    "pair": "arm_l_link5|unseen space"
+   },
+   "pick:grasp": {
+    "m": 0.0366,
+    "pair": "arm_l_link5|unseen space"
+   },
+   "pick:lift": {
+    "m": 0.0366,
+    "pair": "arm_l_link5|unseen space"
+   },
+   "discard:carry": {
+    "m": 0.0432,
+    "pair": "arm_l_link5|unseen space"
+   },
+   "discard:retreat": {
+    "m": 0.0432,
+    "pair": "arm_l_link5|unseen space"
+   },
+   "home": {
+    "m": 0.0432,
+    "pair": "arm_l_link5|unseen space"
+   }
+  },
+  "violations": [],
+  "steps": 20725,
+  "checks": 4248,
+  "t_sim_s": 42.0,
+  "traj_len": 979,
+  "traj_q_end": [
+   1.291,
+   -1.597,
+   -1.565,
+   -1.564,
+   -0.008,
+   0.004,
+   -0.013,
+   -0.669
+  ],
+  "stages": [
+   [
+    0.5,
+    ""
+   ],
+   [
+    0.54,
+    "pick:reach:obj_4"
+   ],
+   [
+    11.18,
+    "pick:pre:obj_4"
+   ],
+   [
+    12.22,
+    "pick:grasp:obj_4"
+   ],
+   [
+    13.64,
+    "pick:close:obj_4"
+   ],
+   [
+    15.08,
+    "pick:lift:obj_4"
+   ],
+   [
+    18.84,
+    "discard:carry:obj_4"
+   ],
+   [
+    24.84,
+    "discard:lower:obj_4"
+   ],
+   [
+    27.99,
+    "discard:release:obj_4"
+   ],
+   [
+    28.03,
+    "discard:rise:obj_4"
+   ],
+   [
+    29.63,
+    "discard:retreat:obj_4"
+   ],
+   [
+    41.65,
+    ""
+   ]
+  ]
+ },
+ "cube_1205_snap/right": {
+  "ok": true,
+  "why": "done",
+  "hits": [],
+  "grip": "r:side25@f2^7~",
+  "drop": "r:low2t3",
+  "tries": [
+   {
+    "grip": "r:side25@f2~",
+    "ok": false,
+    "why": "drop failed: Missed obj_4 at lift: it slipped out. Gripper open, arm above the table."
+   },
+   {
+    "grip": "r:side25@f2^7~",
+    "ok": true,
+    "why": "done"
+   }
+  ],
+  "min_world_m": {
+   "start": {
+    "m": 0.023,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:reach": {
+    "m": 0.023,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:pre": {
+    "m": 0.023,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:grasp": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:close": {
+    "m": 0.023,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:lift": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "discard:carry": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "discard:lower": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "discard:release": {
+    "m": 0.0213,
+    "pair": "gripper_r_inner_link2|bin"
+   },
+   "discard:rise": {
+    "m": 0.0217,
+    "pair": "gripper_r_inner_link2|bin"
+   },
+   "discard:retreat": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "home": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   }
+  },
+  "min_self_m": {},
+  "min_unseen_m": {
+   "start": {
+    "m": 0.0366,
+    "pair": "body_link2|unseen space"
+   },
+   "pick:reach": {
+    "m": 0.0366,
+    "pair": "arm_r_link4|unseen space"
+   },
+   "pick:pre": {
+    "m": 0.02,
+    "pair": "arm_r_link5|unseen space"
+   },
+   "pick:grasp": {
+    "m": 0.0366,
+    "pair": "arm_r_link4|unseen space"
+   },
+   "discard:carry": {
+    "m": 0.04,
+    "pair": "arm_r_link5|unseen space"
+   },
+   "discard:retreat": {
+    "m": 0.04,
+    "pair": "arm_r_link5|unseen space"
+   }
+  },
+  "violations": [],
+  "steps": 14130,
+  "checks": 2930,
+  "t_sim_s": 28.8,
+  "traj_len": 649,
+  "traj_q_end": [
+   -1.384,
+   -1.545,
+   1.565,
+   -1.564,
+   0.001,
+   -0.002,
+   0.051,
+   -0.691
+  ],
+  "stages": [
+   [
+    0.5,
+    ""
+   ],
+   [
+    0.54,
+    "pick:reach:obj_4"
+   ],
+   [
+    7.62,
+    "pick:pre:obj_4"
+   ],
+   [
+    8.54,
+    "pick:grasp:obj_4"
+   ],
+   [
+    9.88,
+    "pick:close:obj_4"
+   ],
+   [
+    11.36,
+    "pick:lift:obj_4"
+   ],
+   [
+    12.52,
+    "discard:carry:obj_4"
+   ],
+   [
+    16.28,
+    "discard:lower:obj_4"
+   ],
+   [
+    19.14,
+    "discard:release:obj_4"
+   ],
+   [
+    19.18,
+    "discard:rise:obj_4"
+   ],
+   [
+    20.06,
+    "discard:retreat:obj_4"
+   ],
+   [
+    28.46,
+    ""
+   ]
+  ],
+  "retreat_how": [
+   "planned"
+  ],
+  "grips_tried": [
+   [
+    "r:side25@f2^7~",
+    "held"
+   ]
+  ]
+ },
+ "cube_1205_snap_probe/right": {
+  "ok": true,
+  "why": "done",
+  "hits": [],
+  "grip": "r:side25@f2^7~",
+  "drop": "r:low2t3",
+  "tries": [
+   {
+    "grip": "r:side25@f2^7~",
+    "ok": true,
+    "why": "done"
+   }
+  ],
+  "min_world_m": {
+   "start": {
+    "m": 0.023,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:reach": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:pre": {
+    "m": 0.023,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:grasp": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:close": {
+    "m": 0.023,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:probe": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:put_back": {
+    "m": 0.023,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:open": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:back_off": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "home": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "pick:lift": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "discard:carry": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "discard:lower": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "discard:release": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "discard:rise": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   },
+   "discard:retreat": {
+    "m": 0.0229,
+    "pair": "gripper_l_camera_link|obstacle_seen_52"
+   }
+  },
+  "min_self_m": {},
+  "min_unseen_m": {
+   "start": {
+    "m": 0.0366,
+    "pair": "body_link2|unseen space"
+   },
+   "pick:reach": {
+    "m": 0.0366,
+    "pair": "arm_r_link4|unseen space"
+   },
+   "pick:pre": {
+    "m": 0.02,
+    "pair": "arm_r_link5|unseen space"
+   },
+   "pick:grasp": {
+    "m": 0.029,
+    "pair": "arm_r_link4|unseen space"
+   },
+   "pick:close": {
+    "m": 0.0649,
+    "pair": "gripper_r_outer_link4|unseen space"
+   },
+   "pick:probe": {
+    "m": 0.08,
+    "pair": "gripper_r_outer_link4|unseen space"
+   },
+   "pick:put_back": {
+    "m": 0.0694,
+    "pair": "body_link5|unseen space"
+   },
+   "pick:open": {
+    "m": 0.0694,
+    "pair": "body_link5|unseen space"
+   },
+   "pick:back_off": {
+    "m": 0.02,
+    "pair": "arm_r_link5|unseen space"
+   },
+   "home": {
+    "m": 0.02,
+    "pair": "arm_r_link5|unseen space"
+   },
+   "discard:carry": {
+    "m": 0.04,
+    "pair": "arm_r_link5|unseen space"
+   },
+   "discard:retreat": {
+    "m": 0.04,
+    "pair": "arm_r_link5|unseen space"
+   }
+  },
+  "violations": [],
+  "steps": 26030,
+  "checks": 5358,
+  "t_sim_s": 52.6,
+  "traj_len": 1199,
+  "traj_q_end": [
+   -1.384,
+   -1.545,
+   1.565,
+   -1.564,
+   0.001,
+   -0.002,
+   0.051,
+   -0.691
+  ],
+  "stages": [
+   [
+    0.5,
+    ""
+   ],
+   [
+    0.54,
+    "pick:reach:obj_4"
+   ],
+   [
+    7.62,
+    "pick:pre:obj_4"
+   ],
+   [
+    8.62,
+    "pick:grasp:obj_4"
+   ],
+   [
+    9.9,
+    "pick:close:obj_4"
+   ],
+   [
+    11.74,
+    "pick:probe:obj_4"
+   ],
+   [
+    12.89,
+    "pick:put_back:obj_4"
+   ],
+   [
+    14.1,
+    "pick:open:obj_4"
+   ],
+   [
+    14.14,
+    "pick:back_off:obj_4"
+   ],
+   [
+    15.66,
+    ""
+   ],
+   [
+    23.22,
+    "pick:reach:obj_4"
+   ],
+   [
+    30.38,
+    "pick:pre:obj_4"
+   ],
+   [
+    31.3,
+    "pick:grasp:obj_4"
+   ],
+   [
+    32.62,
+    "pick:close:obj_4"
+   ],
+   [
+    34.1,
+    "pick:probe:obj_4"
+   ],
+   [
+    35.24,
+    "pick:lift:obj_4"
+   ],
+   [
+    36.24,
+    "discard:carry:obj_4"
+   ],
+   [
+    40.08,
+    "discard:lower:obj_4"
+   ],
+   [
+    42.91,
+    "discard:release:obj_4"
+   ],
+   [
+    42.95,
+    "discard:rise:obj_4"
+   ],
+   [
+    43.83,
+    "discard:retreat:obj_4"
+   ],
+   [
+    52.26,
+    ""
+   ]
+  ],
+  "retreat_how": [
+   "planned",
+   "planned"
+  ],
+  "grips_tried": [
+   [
+    "r:side25@f2~",
+    "slipped"
+   ],
+   [
+    "r:side25@f2^7~",
+    "held"
+   ]
+  ]
+ }
+}

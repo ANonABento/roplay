@@ -1,0 +1,1822 @@
+{
+ "summary": {
+  "points": 36,
+  "contact": "published",
+  "mode": "block",
+  "horizon_s": 2.0,
+  "agree": {
+   "hit": 36,
+   "return_in": 36,
+   "seq": 36,
+   "exact_replay": 36
+  },
+  "cpu_hits": 35,
+  "cpu_returns_in": 13,
+  "warp_hits": 35,
+  "warp_returns_in": 13,
+  "err_mm_flight_max": 0.002892378995104158,
+  "err_mm_to_hit_median": 0.002128294271529083,
+  "err_mm_to_hit_max": 0.010411845664952582,
+  "after_hit_mm_median": 0.0021608169934849717,
+  "after_hit_mm_max": 0.0101471638617368,
+  "touch_dt_ms_max": 15.449933052220421,
+  "cpu_replay_wall_s": 3.8092891960404813,
+  "warp_wall_s": 0.5832521358970553,
+  "twin_wall": {
+   "0": {
+    "setup_s": 0.5745411589741707,
+    "play_s": 127.7050597241614,
+    "points": 12,
+    "ball_sim_s": 38.49
+   },
+   "1": {
+    "setup_s": 0.3875027080066502,
+    "play_s": 111.30578361800872,
+    "points": 12,
+    "ball_sim_s": 83.36
+   },
+   "2": {
+    "setup_s": 0.620500718941912,
+    "play_s": 116.23368997802027,
+    "points": 12,
+    "ball_sim_s": 38.97
+   }
+  }
+ },
+ "rows": [
+  {
+   "seed": 0,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0006051740549890335,
+   "err_mm_to_hit": 0.0009403140291160283,
+   "err_mm_all": 0.25881421149599615,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.7379999999999741,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.140623096082099,
+     0.0188083945923122,
+     0.4078220590629954
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "net",
+     "table_top",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.7380064725875854,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1406227350234985,
+     0.01880832388997078,
+     0.40782222151756287
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "net",
+     "table_top",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.04068088517006352,
+   "after_hit_mm": 0.00040218605224470825
+  },
+  {
+   "seed": 0,
+   "chunks": 765,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0015220962624091603,
+   "err_mm_to_hit": 0.0038588378179219528,
+   "err_mm_all": 0.05575192685861631,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.5659999999999931,
+    "return_in": true,
+    "land": [
+     1.1639999999999273,
+     [
+      0.2541332328741913,
+      -0.1489738277523143
+     ]
+    ],
+    "after_hit": [
+     -1.1253139970328208,
+     -0.030765526044957657,
+     0.3988954326438591
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.5659984350204468,
+    "return_in": true,
+    "land": [
+     1.1640068292617798,
+     [
+      0.254137247800827,
+      -0.1489740014076233
+     ]
+    ],
+    "after_hit": [
+     -1.125313639640808,
+     -0.030765309929847717,
+     0.39889782667160034
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.006829261852470125,
+   "after_hit_mm": 0.0024301859223436837
+  },
+  {
+   "seed": 0,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0020457379920530263,
+   "err_mm_to_hit": 0.0038214350327254003,
+   "err_mm_all": 0.5848675552371958,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.575999999999992,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.131083368967196,
+     -0.039535859132869514,
+     0.3554915739905145
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "net",
+     "table_top",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.5759989023208618,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1310828924179077,
+     -0.039535876363515854,
+     0.3554920256137848
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "net",
+     "table_top",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.03673076615751114,
+   "after_hit_mm": 0.0006567797938176872
+  },
+  {
+   "seed": 0,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0010935470083153487,
+   "err_mm_to_hit": 0.0019933008657782667,
+   "err_mm_all": 1.5141962492103374,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.7214999999999759,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1500702059705357,
+     0.0376755760298466,
+     0.4448874992666543
+    ],
+    "seq": [
+     "table_top",
+     "handle",
+     "blade",
+     "table_top",
+     "net",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.7215057015419006,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1500688791275024,
+     0.03767533227801323,
+     0.4448885917663574
+    ],
+    "seq": [
+     "table_top",
+     "handle",
+     "blade",
+     "table_top",
+     "net",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.052748679951530875,
+   "after_hit_mm": 0.0017359386488182975
+  },
+  {
+   "seed": 0,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0012698865008384235,
+   "err_mm_to_hit": 0.0014109429369699286,
+   "err_mm_all": 0.04530760582513998,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.8004999999999672,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.2688328502522292,
+     -0.6371189972344291,
+     0.47163938992156756
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.8005093932151794,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.2688318490982056,
+     -0.637120246887207,
+     0.47163912653923035
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.018139839061737106,
+   "after_hit_mm": 0.0016227481936726673
+  },
+  {
+   "seed": 0,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0011148387225039936,
+   "err_mm_to_hit": 0.0018134345446381662,
+   "err_mm_all": 85.4829812289292,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.6829999999999802,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1594670075437248,
+     -0.6209014605980117,
+     0.3841980137255052
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "net",
+     "table_top",
+     "net"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.6830039024353027,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.159469723701477,
+     -0.6209016442298889,
+     0.38419803977012634
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "net",
+     "table_top",
+     "net"
+    ]
+   },
+   "touch_dt_ms_max": 15.449933052220421,
+   "after_hit_mm": 0.002722482676501128
+  },
+  {
+   "seed": 0,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0013890084735803652,
+   "err_mm_to_hit": 0.010411845664952582,
+   "err_mm_all": 0.25235102171445234,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.7279999999999752,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.2286462277154848,
+     -0.674772520920592,
+     0.50859363142931
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.7280060052871704,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.2286460399627686,
+     -0.6747725605964661,
+     0.5085834860801697
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.014117240801247988,
+   "after_hit_mm": 0.0101471638617368
+  },
+  {
+   "seed": 0,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.002892378995104158,
+   "err_mm_to_hit": 0.004027332633586315,
+   "err_mm_all": 1.3560437823460387,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.6964999999999787,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.2143337193366843,
+     -0.6909848149358363,
+     0.530607666511048
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "net",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.696504533290863,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.214331030845642,
+     -0.6909855604171753,
+     0.5306074619293213
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "net",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.05311107619121458,
+   "after_hit_mm": 0.002797423849518297
+  },
+  {
+   "seed": 0,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0015615037499775236,
+   "err_mm_to_hit": 0.002171695806747083,
+   "err_mm_all": 0.6521213772281866,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.720999999999976,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1347661427473676,
+     0.6616754847688032,
+     0.38124762233862575
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "net",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.7210056781768799,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.134765863418579,
+     0.6616758108139038,
+     0.38124796748161316
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "net",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.032092094289559725,
+   "after_hit_mm": 0.0005508662827626445
+  },
+  {
+   "seed": 0,
+   "chunks": 810,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.001164527566893905,
+   "err_mm_to_hit": 0.0018322339913775033,
+   "err_mm_all": 0.01203649702178018,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.6159999999999876,
+    "return_in": true,
+    "land": [
+     1.2344999999999196,
+     [
+      0.3710566198140209,
+      0.42189703755362207
+     ]
+    ],
+    "after_hit": [
+     -1.081587854534197,
+     0.7221382554492454,
+     0.38559782746855215
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.616000771522522,
+    "return_in": true,
+    "land": [
+     1.2345017194747925,
+     [
+      0.3710482716560364,
+      0.42190122604370117
+     ]
+    ],
+    "after_hit": [
+     -1.0815889835357666,
+     0.7221388220787048,
+     0.3855985105037689
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.004204988479972194,
+   "after_hit_mm": 0.0014360538276023344
+  },
+  {
+   "seed": 0,
+   "chunks": 750,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0008105647921684267,
+   "err_mm_to_hit": 0.0011445514844242786,
+   "err_mm_all": 0.08258874623999903,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.5924999999999901,
+    "return_in": true,
+    "land": [
+     1.121999999999932,
+     [
+      0.2225058344901817,
+      0.3883957746994929
+     ]
+    ],
+    "after_hit": [
+     -1.0894858916057095,
+     0.6546674231832607,
+     0.33934363116180755
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.5924996733665466,
+    "return_in": true,
+    "land": [
+     1.1220098733901978,
+     [
+      0.222484290599823,
+      0.3883969187736511
+     ]
+    ],
+    "after_hit": [
+     -1.0894882678985596,
+     0.6546674966812134,
+     0.33934494853019714
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.009873390265813242,
+   "after_hit_mm": 0.0027180193399154993
+  },
+  {
+   "seed": 0,
+   "chunks": 810,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.001315838044200924,
+   "err_mm_to_hit": 0.006198350557052173,
+   "err_mm_all": 0.10761854484241554,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.6644999999999822,
+    "return_in": true,
+    "land": [
+     1.2334999999999197,
+     [
+      0.246241828893297,
+      0.5332999415709954
+     ]
+    ],
+    "after_hit": [
+     -1.0906841667174514,
+     0.6467212405614189,
+     0.4000074620596104
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.6645030379295349,
+    "return_in": true,
+    "land": [
+     1.2335017919540405,
+     [
+      0.24623383581638336,
+      0.5333060622215271
+     ]
+    ],
+    "after_hit": [
+     -1.0906846523284912,
+     0.6467229723930359,
+     0.4000137448310852
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.0033359527590870464,
+   "after_hit_mm": 0.006535156940439278
+  },
+  {
+   "seed": 1,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.000638040717506073,
+   "err_mm_to_hit": 0.0011305016408949264,
+   "err_mm_all": 0.1285837600734546,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.5709999999999925,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1284568697721666,
+     0.003256392133471125,
+     0.3368863927246017
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "net",
+     "table_top",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.5709986686706543,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1284574270248413,
+     0.0032564490102231503,
+     0.3368857502937317
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "net",
+     "table_top",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.04347133621562804,
+   "after_hit_mm": 0.0008523396805733611
+  },
+  {
+   "seed": 1,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0014563405295001718,
+   "err_mm_to_hit": 0.0030876611787429647,
+   "err_mm_all": 0.36529424573785957,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.7139999999999768,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1442177821619912,
+     0.006950336631283926,
+     0.4117336642970254
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "net",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.7140053510665894,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1442174911499023,
+     0.006950692273676395,
+     0.41173234581947327
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "net",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.03278064714495876,
+   "after_hit_mm": 0.0013962638012494015
+  },
+  {
+   "seed": 1,
+   "chunks": 880,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.000754795019273983,
+   "err_mm_to_hit": 0.000754795019273983,
+   "err_mm_all": 0.007107614214669147,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.6874999999999797,
+    "return_in": true,
+    "land": [
+     1.4134999999998998,
+     [
+      0.28456288314337025,
+      -0.00344966952818082
+     ]
+    ],
+    "after_hit": [
+     -1.1425674338167928,
+     -0.022180220934855048,
+     0.4480538086958714
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.6875041127204895,
+    "return_in": true,
+    "land": [
+     1.413488745689392,
+     [
+      0.2845684289932251,
+      -0.0034497396554797888
+     ]
+    ],
+    "after_hit": [
+     -1.142566204071045,
+     -0.022180259227752686,
+     0.4480539858341217
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.011254310507746723,
+   "after_hit_mm": 0.001243028121243402
+  },
+  {
+   "seed": 1,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0009585710262234396,
+   "err_mm_to_hit": 0.0011951043785763894,
+   "err_mm_all": 0.31690151061216265,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.6164999999999875,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1336677840081943,
+     0.007497241752936734,
+     0.35956125558124047
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "net",
+     "table_top",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.6165007948875427,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1336669921875,
+     0.007497066166251898,
+     0.35956069827079773
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "net",
+     "table_top",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.04057216629815841,
+   "after_hit_mm": 0.0009840760262663274
+  },
+  {
+   "seed": 1,
+   "chunks": 915,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0006503156036337331,
+   "err_mm_to_hit": 0.0017340411493868635,
+   "err_mm_all": 0.06334887477381196,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.738999999999974,
+    "return_in": true,
+    "land": [
+     1.4524999999998955,
+     [
+      0.1478825581158377,
+      -0.4152318650595195
+     ]
+    ],
+    "after_hit": [
+     -1.1471094747591293,
+     -0.6816876929849349,
+     0.4220480996637724
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.739006519317627,
+    "return_in": true,
+    "land": [
+     1.4524859189987183,
+     [
+      0.1478915959596634,
+      -0.4152252972126007
+     ]
+    ],
+    "after_hit": [
+     -1.1471086740493774,
+     -0.6816873550415039,
+     0.42204609513282776
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.014081001177279617,
+   "after_hit_mm": 0.002184830926455798
+  },
+  {
+   "seed": 1,
+   "chunks": 810,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0005024172864124005,
+   "err_mm_to_hit": 0.0009971971881617147,
+   "err_mm_all": 0.5215887174663029,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.6564999999999831,
+    "return_in": true,
+    "land": [
+     1.2704999999999156,
+     [
+      0.17069505113648983,
+      -0.43396140001431555
+     ]
+    ],
+    "after_hit": [
+     -1.1258557888706444,
+     -0.6945462549040117,
+     0.4213711588035609
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "net",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.6565026640892029,
+    "return_in": true,
+    "land": [
+     1.2704991102218628,
+     [
+      0.170707568526268,
+      -0.43395301699638367
+     ]
+    ],
+    "after_hit": [
+     -1.1258550882339478,
+     -0.6945458650588989,
+     0.42137184739112854
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "net",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.004462480545419645,
+   "after_hit_mm": 0.001056893481357953
+  },
+  {
+   "seed": 1,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0006825036351254399,
+   "err_mm_to_hit": 0.0007239316887285492,
+   "err_mm_all": 4.2712842900183,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.7089999999999773,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1417551839099231,
+     -0.6606629113904459,
+     0.36810946979071146
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "net",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.7090051174163818,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.141758680343628,
+     -0.6606639623641968,
+     0.36811041831970215
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "net",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.03412151323178847,
+   "after_hit_mm": 0.003772174667648332
+  },
+  {
+   "seed": 1,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0016428296040884194,
+   "err_mm_to_hit": 0.007660585744782038,
+   "err_mm_all": 1.305715505017689,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.8514999999999616,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1848377177147607,
+     -0.6772093439590858,
+     0.39024901282279456
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.8515117764472961,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1848379373550415,
+     -0.6772094368934631,
+     0.39024093747138977
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.03847026810799292,
+   "after_hit_mm": 0.00807887238185556
+  },
+  {
+   "seed": 1,
+   "chunks": 895,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.002140349483210714,
+   "err_mm_to_hit": 0.005119776203016049,
+   "err_mm_all": 0.3108865913860345,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.7469999999999731,
+    "return_in": true,
+    "land": [
+     1.4349999999998975,
+     [
+      0.3231149574661328,
+      0.546395814567846
+     ]
+    ],
+    "after_hit": [
+     -1.1247054102143703,
+     0.7143110101449773,
+     0.444620542732635
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.747006893157959,
+    "return_in": true,
+    "land": [
+     1.434987187385559,
+     [
+      0.3231050670146942,
+      0.5463837385177612
+     ]
+    ],
+    "after_hit": [
+     -1.1247066259384155,
+     0.71430903673172,
+     0.4446260929107666
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.012812614338386652,
+   "after_hit_mm": 0.006014717128075811
+  },
+  {
+   "seed": 1,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0023256516120730734,
+   "err_mm_to_hit": 0.0023256516120730734,
+   "err_mm_all": 0.01041246077685992,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.7174999999999764,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1391396846141293,
+     0.6835742326653811,
+     0.35189009836688573
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.7175055146217346,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1391401290893555,
+     0.6835758686065674,
+     0.3518912196159363
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.028613090388596163,
+   "after_hit_mm": 0.002032501223878214
+  },
+  {
+   "seed": 1,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0011121319398994074,
+   "err_mm_to_hit": 0.0015550627989398798,
+   "err_mm_all": 0.09397737185335188,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.802499999999967,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1440431317590023,
+     0.7014951106326348,
+     0.3353828120807539
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.8025094866752625,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1440441608428955,
+     0.7014946937561035,
+     0.3353812098503113
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.032055854665591355,
+   "after_hit_mm": 0.0019493440160224245
+  },
+  {
+   "seed": 1,
+   "chunks": 980,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0011002020130666211,
+   "err_mm_to_hit": 0.0018000995472910418,
+   "err_mm_all": 0.05354994282740368,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.7159999999999765,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.148337459315432,
+     0.6674096046864333,
+     0.3219450153346748
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.7160054445266724,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1483350992202759,
+     0.6674087643623352,
+     0.3219468891620636
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.024699211000012156,
+   "after_hit_mm": 0.0031284857070426166
+  },
+  {
+   "seed": 2,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0006715759479382818,
+   "err_mm_to_hit": 0.001791420519328502,
+   "err_mm_all": 0.12714249128692653,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.7339999999999746,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.146760327025541,
+     -0.018652700228988774,
+     0.31114688895119136
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.7340062856674194,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.146760106086731,
+     -0.018652144819498062,
+     0.31114646792411804
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.030570030082888167,
+   "after_hit_mm": 0.0007311343629333351
+  },
+  {
+   "seed": 2,
+   "chunks": 750,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.002606818522696223,
+   "err_mm_to_hit": 0.003982024908749782,
+   "err_mm_all": 0.21761737554320695,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.5859999999999909,
+    "return_in": true,
+    "land": [
+     1.347999999999907,
+     [
+      0.08634724833865522,
+      -0.15105544915733118
+     ]
+    ],
+    "after_hit": [
+     -1.1299597694998074,
+     0.017273067209259804,
+     0.35960779349586935
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "net",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.5859993696212769,
+    "return_in": true,
+    "land": [
+     1.3479934930801392,
+     [
+      0.08645521104335785,
+      -0.15105874836444855
+     ]
+    ],
+    "after_hit": [
+     -1.129960060119629,
+     0.017272833734750748,
+     0.3596091568470001
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "net",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.012518882815504284,
+   "after_hit_mm": 0.0014133989291126568
+  },
+  {
+   "seed": 2,
+   "chunks": 730,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.000594820672103492,
+   "err_mm_to_hit": 0.0021926572531265768,
+   "err_mm_all": 0.08061135595413994,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.5684999999999928,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1278007049888708,
+     -0.021916443672328628,
+     0.35639677878455883
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "net",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.5684985518455505,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1278011798858643,
+     -0.02191661112010479,
+     0.3563994765281677
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "net",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.014077186646144213,
+   "after_hit_mm": 0.002744337167970662
+  },
+  {
+   "seed": 2,
+   "chunks": 520,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.000487965103333373,
+   "err_mm_to_hit": 0.00452905370567847,
+   "err_mm_all": 0.00452905370567847,
+   "cpu": {
+    "hit": false,
+    "hit_t": null,
+    "return_in": false,
+    "land": null,
+    "after_hit": null,
+    "seq": [
+     "table_top",
+     "floor"
+    ]
+   },
+   "warp": {
+    "hit": false,
+    "hit_t": null,
+    "return_in": false,
+    "land": null,
+    "after_hit": null,
+    "seq": [
+     "table_top",
+     "floor"
+    ]
+   },
+   "touch_dt_ms_max": 0.016916751912066097,
+   "after_hit_mm": null
+  },
+  {
+   "seed": 2,
+   "chunks": 850,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0018958408371973477,
+   "err_mm_to_hit": 0.004027864913552048,
+   "err_mm_all": 0.06363698604907078,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.6469999999999841,
+    "return_in": true,
+    "land": [
+     1.3509999999999067,
+     [
+      0.1785894633619247,
+      -0.3510455938641484
+     ]
+    ],
+    "after_hit": [
+     -1.198646317624423,
+     -0.6612685567060023,
+     0.4334306323822839
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.6470022201538086,
+    "return_in": true,
+    "land": [
+     1.350993275642395,
+     [
+      0.17860166728496552,
+      -0.3510458171367645
+     ]
+    ],
+    "after_hit": [
+     -1.1986457109451294,
+     -0.6612692475318909,
+     0.4334332346916199
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.006724357511700418,
+   "after_hit_mm": 0.0027599481976670445
+  },
+  {
+   "seed": 2,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0008548880018178367,
+   "err_mm_to_hit": 0.0017375221011465454,
+   "err_mm_all": 0.4666551213392963,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.5984999999999895,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.2353967565948185,
+     -0.7083313843594563,
+     0.39731179261176447
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "net"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.5984999537467957,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.2353960275650024,
+     -0.7083305716514587,
+     0.39731112122535706
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "net"
+    ]
+   },
+   "touch_dt_ms_max": 0.0038058757785286446,
+   "after_hit_mm": 0.0012816935944634442
+  },
+  {
+   "seed": 2,
+   "chunks": 865,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.00031321703492736766,
+   "err_mm_to_hit": 0.0020848927363110825,
+   "err_mm_all": 0.08974237245276376,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.6534999999999834,
+    "return_in": true,
+    "land": [
+     1.3694999999999047,
+     [
+      0.34644592210202185,
+      -0.08190311656980717
+     ]
+    ],
+    "after_hit": [
+     -1.199562852597944,
+     -0.6258567436468306,
+     0.4415514495323109
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.6535025238990784,
+    "return_in": true,
+    "land": [
+     1.3694919347763062,
+     [
+      0.3464100956916809,
+      -0.08190560340881348
+     ]
+    ],
+    "after_hit": [
+     -1.1995670795440674,
+     -0.6258562803268433,
+     0.4415532946586609
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.008065223598530125,
+   "after_hit_mm": 0.004635324172887526
+  },
+  {
+   "seed": 2,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0014563186374574573,
+   "err_mm_to_hit": 0.0022002542736608314,
+   "err_mm_all": 0.05108070484523104,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.6049999999999888,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.2480536704136027,
+     -0.694635303564254,
+     0.3886823724579567
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.6050002574920654,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.248055100440979,
+     -0.6946349143981934,
+     0.388683944940567
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.04412364944705871,
+   "after_hit_mm": 0.0021608169934849717
+  },
+  {
+   "seed": 2,
+   "chunks": 780,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0014976608212841742,
+   "err_mm_to_hit": 0.0026199412892749297,
+   "err_mm_all": 0.07915562081530554,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.6089999999999883,
+    "return_in": true,
+    "land": [
+     1.2004999999999233,
+     [
+      0.31107867293115443,
+      0.45407725206486893
+     ]
+    ],
+    "after_hit": [
+     -1.0866263039106145,
+     0.6757255669547543,
+     0.36252277770425545
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.6090004444122314,
+    "return_in": true,
+    "land": [
+     1.200504183769226,
+     [
+      0.31105509400367737,
+      0.45408472418785095
+     ]
+    ],
+    "after_hit": [
+     -1.0866281986236572,
+     0.6757278442382812,
+     0.36252498626708984
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.004183769302779083,
+   "after_hit_mm": 0.003695092362824983
+  },
+  {
+   "seed": 2,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0006034796871105191,
+   "err_mm_to_hit": 0.0072079560782631604,
+   "err_mm_all": 0.03233495719118968,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.8874999999999577,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.173385799720038,
+     0.7285635250293017,
+     0.3391637214592326
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.8875134587287903,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1733837127685547,
+     0.7285638451576233,
+     0.3391559422016144
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.02825069414891246,
+   "after_hit_mm": 0.00806068841523011
+  },
+  {
+   "seed": 2,
+   "chunks": 1000,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0021372119528173016,
+   "err_mm_to_hit": 0.0022879636042659837,
+   "err_mm_all": 2.7556577640853233,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.7869999999999687,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1721838157157114,
+     0.6322143285486637,
+     0.35378358284779865
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "table_top",
+     "net",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.7870087623596191,
+    "return_in": false,
+    "land": null,
+    "after_hit": [
+     -1.1721796989440918,
+     0.632213830947876,
+     0.35378387570381165
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top",
+     "table_top",
+     "net",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.05177021010438487,
+   "after_hit_mm": 0.004157063838359591
+  },
+  {
+   "seed": 2,
+   "chunks": 805,
+   "kind": null,
+   "exact_cpu_replay": true,
+   "err_mm_flight": 0.0008825259279715773,
+   "err_mm_to_hit": 0.0012013596951779553,
+   "err_mm_all": 0.009995541358127049,
+   "cpu": {
+    "hit": true,
+    "hit_t": 0.5864999999999908,
+    "return_in": true,
+    "land": [
+     1.239499999999919,
+     [
+      0.6487574467812961,
+      0.37775841917714403
+     ]
+    ],
+    "after_hit": [
+     -1.063255116743881,
+     0.6804732409385795,
+     0.396609515606706
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "warp": {
+    "hit": true,
+    "hit_t": 0.5864993929862976,
+    "return_in": true,
+    "land": [
+     1.2395013570785522,
+     [
+      0.6487594246864319,
+      0.3777569830417633
+     ]
+    ],
+    "after_hit": [
+     -1.0632556676864624,
+     0.6804726123809814,
+     0.39660876989364624
+    ],
+    "seq": [
+     "table_top",
+     "blade",
+     "table_top"
+    ]
+   },
+   "touch_dt_ms_max": 0.0033681392672679777,
+   "after_hit_mm": 0.001120138540319794
+  }
+ ]
+}

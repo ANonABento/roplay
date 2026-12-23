@@ -1,0 +1,2405 @@
+{
+ "noise": true,
+ "glance_s": 0.8,
+ "policy": {
+  "rate_hz": 10,
+  "radius_m": 2.5,
+  "distance": "range",
+  "grid_px": 160,
+  "signal": "both",
+  "pixel_delta": 20,
+  "part_m": [
+   0.25,
+   0.1
+  ],
+  "min_share": null,
+  "camera": "head_color",
+  "depth_noise": {
+   "sigma_at_1m_m": 0.005,
+   "k": 4.0,
+   "rel": 0.0,
+   "min_delta_m": 0.03
+  },
+  "invalid": {
+   "rise_share": 0.02
+  },
+  "own_body": true
+ },
+ "scenes": {
+  "walker@3": {
+   "geometry": {
+    "head_camera_world_m": [
+     0.245,
+     0.028,
+     1.538
+    ],
+    "noise": true,
+    "walker_distance_m": {
+     "hip_min": 2.789,
+     "hip_max": 3.315,
+     "nearest_point_min": 2.474,
+     "z_min": 2.391
+    }
+   },
+   "frames": 300,
+   "own_mask_ms": {
+    "median": 3.46,
+    "p90": 3.64
+   },
+   "near_share_median": 0.1854,
+   "configs": {
+    "R=1.5": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=3": {
+     "glances": 15,
+     "at": [
+      {
+       "t": 0.2,
+       "doing": {
+        "walker": "walk0"
+       },
+       "change": 0.0032,
+       "near": 0.2505
+      },
+      {
+       "t": 2.2,
+       "doing": {
+        "walker": "walk0"
+       },
+       "change": 0.0138,
+       "near": 0.2528
+      },
+      {
+       "t": 4.2,
+       "doing": {
+        "walker": "walk1"
+       },
+       "change": 0.0133,
+       "near": 0.2456
+      },
+      {
+       "t": 6.2,
+       "doing": {
+        "walker": "walk1"
+       },
+       "change": 0.0149,
+       "near": 0.2546
+      },
+      {
+       "t": 8.2,
+       "doing": {
+        "walker": "walk2"
+       },
+       "change": 0.0091,
+       "near": 0.2512
+      },
+      {
+       "t": 10.2,
+       "doing": {
+        "walker": "walk2"
+       },
+       "change": 0.0163,
+       "near": 0.2547
+      },
+      {
+       "t": 12.2,
+       "doing": {
+        "walker": "walk3"
+       },
+       "change": 0.0204,
+       "near": 0.2602
+      },
+      {
+       "t": 14.2,
+       "doing": {
+        "walker": "walk3"
+       },
+       "change": 0.0255,
+       "near": 0.2501
+      },
+      {
+       "t": 16.2,
+       "doing": {
+        "walker": "walk4"
+       },
+       "change": 0.0121,
+       "near": 0.2552
+      },
+      {
+       "t": 18.2,
+       "doing": {
+        "walker": "walk4"
+       },
+       "change": 0.0174,
+       "near": 0.2457
+      },
+      {
+       "t": 20.2,
+       "doing": {
+        "walker": "walk5"
+       },
+       "change": 0.016,
+       "near": 0.2619
+      },
+      {
+       "t": 22.2,
+       "doing": {
+        "walker": "standing"
+       },
+       "change": 0.0238,
+       "near": 0.2456
+      },
+      {
+       "t": 24.2,
+       "doing": {
+        "walker": "walk6"
+       },
+       "change": 0.0093,
+       "near": 0.2581
+      },
+      {
+       "t": 26.2,
+       "doing": {
+        "walker": "standing"
+       },
+       "change": 0.0196,
+       "near": 0.2449
+      },
+      {
+       "t": 28.2,
+       "doing": {
+        "walker": "walk7"
+       },
+       "change": 0.0148,
+       "near": 0.2614
+      }
+     ],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5 share x0.5": {
+     "glances": 7,
+     "at": [
+      {
+       "t": 4.9,
+       "doing": {
+        "walker": "walk1"
+       },
+       "change": 0.0015,
+       "near": 0.1868
+      },
+      {
+       "t": 6.9,
+       "doing": {
+        "walker": "standing"
+       },
+       "change": 0.0024,
+       "near": 0.1847
+      },
+      {
+       "t": 12.6,
+       "doing": {
+        "walker": "walk3"
+       },
+       "change": 0.0016,
+       "near": 0.1872
+      },
+      {
+       "t": 14.6,
+       "doing": {
+        "walker": "standing"
+       },
+       "change": 0.0025,
+       "near": 0.1844
+      },
+      {
+       "t": 20.3,
+       "doing": {
+        "walker": "walk5"
+       },
+       "change": 0.0016,
+       "near": 0.1885
+      },
+      {
+       "t": 22.3,
+       "doing": {
+        "walker": "standing"
+       },
+       "change": 0.0028,
+       "near": 0.1854
+      },
+      {
+       "t": 28.0,
+       "doing": {
+        "walker": "walk7"
+       },
+       "change": 0.002,
+       "near": 0.1875
+      }
+     ],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5 share x2": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5 signal=color": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5 signal=either": {
+     "glances": 15,
+     "at": [
+      {
+       "t": 0.1,
+       "doing": {
+        "walker": "walk0"
+       },
+       "change": 0.0071,
+       "near": 0.1856
+      },
+      {
+       "t": 2.1,
+       "doing": {
+        "walker": "walk0"
+       },
+       "change": 0.008,
+       "near": 0.1872
+      },
+      {
+       "t": 4.1,
+       "doing": {
+        "walker": "walk1"
+       },
+       "change": 0.0073,
+       "near": 0.186
+      },
+      {
+       "t": 6.1,
+       "doing": {
+        "walker": "walk1"
+       },
+       "change": 0.0097,
+       "near": 0.1834
+      },
+      {
+       "t": 8.1,
+       "doing": {
+        "walker": "walk2"
+       },
+       "change": 0.0109,
+       "near": 0.1851
+      },
+      {
+       "t": 10.1,
+       "doing": {
+        "walker": "walk2"
+       },
+       "change": 0.0103,
+       "near": 0.1858
+      },
+      {
+       "t": 12.1,
+       "doing": {
+        "walker": "walk3"
+       },
+       "change": 0.0081,
+       "near": 0.1864
+      },
+      {
+       "t": 14.1,
+       "doing": {
+        "walker": "walk3"
+       },
+       "change": 0.0092,
+       "near": 0.1864
+      },
+      {
+       "t": 16.1,
+       "doing": {
+        "walker": "walk4"
+       },
+       "change": 0.0101,
+       "near": 0.1841
+      },
+      {
+       "t": 18.1,
+       "doing": {
+        "walker": "walk4"
+       },
+       "change": 0.0118,
+       "near": 0.1846
+      },
+      {
+       "t": 20.1,
+       "doing": {
+        "walker": "walk5"
+       },
+       "change": 0.01,
+       "near": 0.1867
+      },
+      {
+       "t": 22.1,
+       "doing": {
+        "walker": "walk5"
+       },
+       "change": 0.0104,
+       "near": 0.1856
+      },
+      {
+       "t": 24.1,
+       "doing": {
+        "walker": "walk6"
+       },
+       "change": 0.0098,
+       "near": 0.1854
+      },
+      {
+       "t": 26.1,
+       "doing": {
+        "walker": "standing"
+       },
+       "change": 0.008,
+       "near": 0.1854
+      },
+      {
+       "t": 28.1,
+       "doing": {
+        "walker": "walk7"
+       },
+       "change": 0.0118,
+       "near": 0.1879
+      }
+     ],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5 distance=z": {
+     "glances": 13,
+     "at": [
+      {
+       "t": 2.4,
+       "doing": {
+        "walker": "walk0"
+       },
+       "change": 0.0039,
+       "near": 0.2507
+      },
+      {
+       "t": 4.4,
+       "doing": {
+        "walker": "walk1"
+       },
+       "change": 0.0089,
+       "near": 0.2496
+      },
+      {
+       "t": 6.4,
+       "doing": {
+        "walker": "walk1"
+       },
+       "change": 0.0101,
+       "near": 0.2473
+      },
+      {
+       "t": 10.0,
+       "doing": {
+        "walker": "walk2"
+       },
+       "change": 0.0037,
+       "near": 0.25
+      },
+      {
+       "t": 12.0,
+       "doing": {
+        "walker": "walk3"
+       },
+       "change": 0.0079,
+       "near": 0.2507
+      },
+      {
+       "t": 14.0,
+       "doing": {
+        "walker": "walk3"
+       },
+       "change": 0.0084,
+       "near": 0.2457
+      },
+      {
+       "t": 16.9,
+       "doing": {
+        "walker": "walk4"
+       },
+       "change": 0.003,
+       "near": 0.2484
+      },
+      {
+       "t": 18.9,
+       "doing": {
+        "walker": "standing"
+       },
+       "change": 0.0066,
+       "near": 0.2524
+      },
+      {
+       "t": 20.9,
+       "doing": {
+        "walker": "walk5"
+       },
+       "change": 0.0096,
+       "near": 0.2498
+      },
+      {
+       "t": 22.9,
+       "doing": {
+        "walker": "standing"
+       },
+       "change": 0.0066,
+       "near": 0.2473
+      },
+      {
+       "t": 25.4,
+       "doing": {
+        "walker": "walk6"
+       },
+       "change": 0.003,
+       "near": 0.2518
+      },
+      {
+       "t": 27.4,
+       "doing": {
+        "walker": "walk7"
+       },
+       "change": 0.0074,
+       "near": 0.2492
+      },
+      {
+       "t": 29.4,
+       "doing": {
+        "walker": "walk7"
+       },
+       "change": 0.0086,
+       "near": 0.2476
+      }
+     ],
+     "by_near_person": 0,
+     "while": []
+    }
+   }
+  },
+  "walker@3.5": {
+   "geometry": {
+    "head_camera_world_m": [
+     0.245,
+     0.028,
+     1.538
+    ],
+    "noise": true,
+    "walker_distance_m": {
+     "hip_min": 3.276,
+     "hip_max": 3.741,
+     "nearest_point_min": 2.964,
+     "z_min": 2.865
+    }
+   },
+   "frames": 300,
+   "own_mask_ms": {
+    "median": 3.53,
+    "p90": 3.64
+   },
+   "near_share_median": 0.1854,
+   "configs": {
+    "R=1.5": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=3": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5 share x0.5": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5 share x2": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5 signal=color": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5 signal=either": {
+     "glances": 15,
+     "at": [
+      {
+       "t": 0.1,
+       "doing": {
+        "walker": "walk0"
+       },
+       "change": 0.0071,
+       "near": 0.1856
+      },
+      {
+       "t": 2.1,
+       "doing": {
+        "walker": "walk0"
+       },
+       "change": 0.008,
+       "near": 0.1872
+      },
+      {
+       "t": 4.1,
+       "doing": {
+        "walker": "walk1"
+       },
+       "change": 0.0073,
+       "near": 0.186
+      },
+      {
+       "t": 6.1,
+       "doing": {
+        "walker": "walk1"
+       },
+       "change": 0.0097,
+       "near": 0.1834
+      },
+      {
+       "t": 8.1,
+       "doing": {
+        "walker": "walk2"
+       },
+       "change": 0.0109,
+       "near": 0.1851
+      },
+      {
+       "t": 10.1,
+       "doing": {
+        "walker": "walk2"
+       },
+       "change": 0.0103,
+       "near": 0.1858
+      },
+      {
+       "t": 12.1,
+       "doing": {
+        "walker": "walk3"
+       },
+       "change": 0.0081,
+       "near": 0.1864
+      },
+      {
+       "t": 14.1,
+       "doing": {
+        "walker": "walk3"
+       },
+       "change": 0.0079,
+       "near": 0.1864
+      },
+      {
+       "t": 16.1,
+       "doing": {
+        "walker": "walk4"
+       },
+       "change": 0.0101,
+       "near": 0.1841
+      },
+      {
+       "t": 18.1,
+       "doing": {
+        "walker": "walk4"
+       },
+       "change": 0.0118,
+       "near": 0.1846
+      },
+      {
+       "t": 20.1,
+       "doing": {
+        "walker": "walk5"
+       },
+       "change": 0.01,
+       "near": 0.1867
+      },
+      {
+       "t": 22.1,
+       "doing": {
+        "walker": "walk5"
+       },
+       "change": 0.0088,
+       "near": 0.1856
+      },
+      {
+       "t": 24.1,
+       "doing": {
+        "walker": "walk6"
+       },
+       "change": 0.0098,
+       "near": 0.1854
+      },
+      {
+       "t": 26.1,
+       "doing": {
+        "walker": "standing"
+       },
+       "change": 0.008,
+       "near": 0.1854
+      },
+      {
+       "t": 28.1,
+       "doing": {
+        "walker": "walk7"
+       },
+       "change": 0.009,
+       "near": 0.1851
+      }
+     ],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5 distance=z": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    }
+   }
+  },
+  "walker@4": {
+   "geometry": {
+    "head_camera_world_m": [
+     0.245,
+     0.028,
+     1.538
+    ],
+    "noise": true,
+    "walker_distance_m": {
+     "hip_min": 3.766,
+     "hip_max": 4.183,
+     "nearest_point_min": 3.456,
+     "z_min": 3.338
+    }
+   },
+   "frames": 300,
+   "own_mask_ms": {
+    "median": 3.52,
+    "p90": 3.71
+   },
+   "near_share_median": 0.1854,
+   "configs": {
+    "R=1.5": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=3": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5 share x0.5": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5 share x2": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5 signal=color": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5 signal=either": {
+     "glances": 15,
+     "at": [
+      {
+       "t": 0.1,
+       "doing": {
+        "walker": "walk0"
+       },
+       "change": 0.0071,
+       "near": 0.1856
+      },
+      {
+       "t": 2.1,
+       "doing": {
+        "walker": "walk0"
+       },
+       "change": 0.008,
+       "near": 0.1872
+      },
+      {
+       "t": 4.1,
+       "doing": {
+        "walker": "walk1"
+       },
+       "change": 0.0073,
+       "near": 0.186
+      },
+      {
+       "t": 6.1,
+       "doing": {
+        "walker": "walk1"
+       },
+       "change": 0.0097,
+       "near": 0.1834
+      },
+      {
+       "t": 8.1,
+       "doing": {
+        "walker": "walk2"
+       },
+       "change": 0.0109,
+       "near": 0.1851
+      },
+      {
+       "t": 10.1,
+       "doing": {
+        "walker": "walk2"
+       },
+       "change": 0.0103,
+       "near": 0.1858
+      },
+      {
+       "t": 12.1,
+       "doing": {
+        "walker": "walk3"
+       },
+       "change": 0.0081,
+       "near": 0.1864
+      },
+      {
+       "t": 14.1,
+       "doing": {
+        "walker": "walk3"
+       },
+       "change": 0.0079,
+       "near": 0.1864
+      },
+      {
+       "t": 16.1,
+       "doing": {
+        "walker": "walk4"
+       },
+       "change": 0.0101,
+       "near": 0.1841
+      },
+      {
+       "t": 18.1,
+       "doing": {
+        "walker": "walk4"
+       },
+       "change": 0.0118,
+       "near": 0.1846
+      },
+      {
+       "t": 20.1,
+       "doing": {
+        "walker": "walk5"
+       },
+       "change": 0.01,
+       "near": 0.1867
+      },
+      {
+       "t": 22.1,
+       "doing": {
+        "walker": "walk5"
+       },
+       "change": 0.0088,
+       "near": 0.1856
+      },
+      {
+       "t": 24.1,
+       "doing": {
+        "walker": "walk6"
+       },
+       "change": 0.0098,
+       "near": 0.1854
+      },
+      {
+       "t": 26.1,
+       "doing": {
+        "walker": "standing"
+       },
+       "change": 0.008,
+       "near": 0.1854
+      },
+      {
+       "t": 28.1,
+       "doing": {
+        "walker": "walk7"
+       },
+       "change": 0.009,
+       "near": 0.1851
+      }
+     ],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2.5 distance=z": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    }
+   }
+  },
+  "near": {
+   "geometry": {
+    "head_camera_world_m": [
+     0.245,
+     0.028,
+     1.538
+    ],
+    "noise": true,
+    "near_distance_m": {
+     "hip_min": 1.793,
+     "hip_max": 4.014,
+     "nearest_point_min": 1.339,
+     "z_min": 1.338,
+     "standing_hip_m": 1.797
+    }
+   },
+   "frames": 300,
+   "own_mask_ms": {
+    "median": 3.55,
+    "p90": 3.72
+   },
+   "near_share_median": 0.2309,
+   "configs": {
+    "R=1.5": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2": {
+     "glances": 7,
+     "at": [
+      {
+       "t": 2.8,
+       "doing": {
+        "near": "walk"
+       },
+       "change": 0.0073,
+       "near": 0.1979
+      },
+      {
+       "t": 4.8,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0262,
+       "near": 0.2174
+      },
+      {
+       "t": 6.8,
+       "doing": {
+        "near": "wave"
+       },
+       "change": 0.0302,
+       "near": 0.232
+      },
+      {
+       "t": 8.8,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0049,
+       "near": 0.2298
+      },
+      {
+       "t": 15.0,
+       "doing": {
+        "near": "bow"
+       },
+       "change": 0.0063,
+       "near": 0.2295
+      },
+      {
+       "t": 17.0,
+       "doing": {
+        "near": "bow"
+       },
+       "change": 0.0294,
+       "near": 0.2253
+      },
+      {
+       "t": 19.0,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0219,
+       "near": 0.2301
+      }
+     ],
+     "by_near_person": 7,
+     "while": [
+      "bow",
+      "standing",
+      "walk",
+      "wave"
+     ]
+    },
+    "R=2.5": {
+     "glances": 7,
+     "at": [
+      {
+       "t": 2.2,
+       "doing": {
+        "near": "walk"
+       },
+       "change": 0.0096,
+       "near": 0.2025
+      },
+      {
+       "t": 4.2,
+       "doing": {
+        "near": "walk"
+       },
+       "change": 0.03,
+       "near": 0.2274
+      },
+      {
+       "t": 6.2,
+       "doing": {
+        "near": "wave"
+       },
+       "change": 0.0268,
+       "near": 0.2349
+      },
+      {
+       "t": 8.2,
+       "doing": {
+        "near": "wave"
+       },
+       "change": 0.0061,
+       "near": 0.2316
+      },
+      {
+       "t": 14.4,
+       "doing": {
+        "near": "bow"
+       },
+       "change": 0.0031,
+       "near": 0.2323
+      },
+      {
+       "t": 16.4,
+       "doing": {
+        "near": "bow"
+       },
+       "change": 0.032,
+       "near": 0.2071
+      },
+      {
+       "t": 18.4,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0326,
+       "near": 0.2311
+      }
+     ],
+     "by_near_person": 7,
+     "while": [
+      "bow",
+      "standing",
+      "walk",
+      "wave"
+     ]
+    },
+    "R=3": {
+     "glances": 8,
+     "at": [
+      {
+       "t": 1.6,
+       "doing": {
+        "near": "walk"
+       },
+       "change": 0.0059,
+       "near": 0.2541
+      },
+      {
+       "t": 3.6,
+       "doing": {
+        "near": "walk"
+       },
+       "change": 0.0293,
+       "near": 0.2679
+      },
+      {
+       "t": 5.6,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0246,
+       "near": 0.2763
+      },
+      {
+       "t": 7.6,
+       "doing": {
+        "near": "wave"
+       },
+       "change": 0.0311,
+       "near": 0.2878
+      },
+      {
+       "t": 9.6,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0054,
+       "near": 0.2886
+      },
+      {
+       "t": 14.7,
+       "doing": {
+        "near": "bow"
+       },
+       "change": 0.0026,
+       "near": 0.2867
+      },
+      {
+       "t": 16.7,
+       "doing": {
+        "near": "bow"
+       },
+       "change": 0.0307,
+       "near": 0.2621
+      },
+      {
+       "t": 18.7,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0321,
+       "near": 0.2853
+      }
+     ],
+     "by_near_person": 8,
+     "while": [
+      "bow",
+      "standing",
+      "walk",
+      "wave"
+     ]
+    },
+    "R=2.5 share x0.5": {
+     "glances": 8,
+     "at": [
+      {
+       "t": 2.1,
+       "doing": {
+        "near": "walk"
+       },
+       "change": 0.0019,
+       "near": 0.1898
+      },
+      {
+       "t": 4.1,
+       "doing": {
+        "near": "walk"
+       },
+       "change": 0.0271,
+       "near": 0.2294
+      },
+      {
+       "t": 6.1,
+       "doing": {
+        "near": "wave"
+       },
+       "change": 0.0227,
+       "near": 0.2293
+      },
+      {
+       "t": 8.1,
+       "doing": {
+        "near": "wave"
+       },
+       "change": 0.0066,
+       "near": 0.2323
+      },
+      {
+       "t": 10.1,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0049,
+       "near": 0.2333
+      },
+      {
+       "t": 14.6,
+       "doing": {
+        "near": "bow"
+       },
+       "change": 0.0016,
+       "near": 0.2309
+      },
+      {
+       "t": 16.6,
+       "doing": {
+        "near": "bow"
+       },
+       "change": 0.0307,
+       "near": 0.2037
+      },
+      {
+       "t": 18.6,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0312,
+       "near": 0.2299
+      }
+     ],
+     "by_near_person": 8,
+     "while": [
+      "bow",
+      "standing",
+      "walk",
+      "wave"
+     ]
+    },
+    "R=2.5 share x2": {
+     "glances": 7,
+     "at": [
+      {
+       "t": 2.2,
+       "doing": {
+        "near": "walk"
+       },
+       "change": 0.0096,
+       "near": 0.2025
+      },
+      {
+       "t": 4.2,
+       "doing": {
+        "near": "walk"
+       },
+       "change": 0.03,
+       "near": 0.2274
+      },
+      {
+       "t": 6.2,
+       "doing": {
+        "near": "wave"
+       },
+       "change": 0.0268,
+       "near": 0.2349
+      },
+      {
+       "t": 8.2,
+       "doing": {
+        "near": "wave"
+       },
+       "change": 0.0061,
+       "near": 0.2316
+      },
+      {
+       "t": 15.0,
+       "doing": {
+        "near": "bow"
+       },
+       "change": 0.0079,
+       "near": 0.2313
+      },
+      {
+       "t": 17.0,
+       "doing": {
+        "near": "bow"
+       },
+       "change": 0.0304,
+       "near": 0.2275
+      },
+      {
+       "t": 19.0,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0231,
+       "near": 0.2314
+      }
+     ],
+     "by_near_person": 7,
+     "while": [
+      "bow",
+      "standing",
+      "walk",
+      "wave"
+     ]
+    },
+    "R=2.5 signal=color": {
+     "glances": 8,
+     "at": [
+      {
+       "t": 2.2,
+       "doing": {
+        "near": "walk"
+       },
+       "change": 0.0096,
+       "near": 0.2025
+      },
+      {
+       "t": 4.2,
+       "doing": {
+        "near": "walk"
+       },
+       "change": 0.03,
+       "near": 0.2274
+      },
+      {
+       "t": 6.2,
+       "doing": {
+        "near": "wave"
+       },
+       "change": 0.029,
+       "near": 0.2349
+      },
+      {
+       "t": 8.2,
+       "doing": {
+        "near": "wave"
+       },
+       "change": 0.0086,
+       "near": 0.2316
+      },
+      {
+       "t": 10.2,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0054,
+       "near": 0.2333
+      },
+      {
+       "t": 14.6,
+       "doing": {
+        "near": "bow"
+       },
+       "change": 0.0036,
+       "near": 0.2309
+      },
+      {
+       "t": 16.6,
+       "doing": {
+        "near": "bow"
+       },
+       "change": 0.0321,
+       "near": 0.2037
+      },
+      {
+       "t": 18.6,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0316,
+       "near": 0.2299
+      }
+     ],
+     "by_near_person": 8,
+     "while": [
+      "bow",
+      "standing",
+      "walk",
+      "wave"
+     ]
+    },
+    "R=2.5 signal=either": {
+     "glances": 15,
+     "at": [
+      {
+       "t": 0.1,
+       "doing": {
+        "near": "walk"
+       },
+       "change": 0.0071,
+       "near": 0.1856
+      },
+      {
+       "t": 2.1,
+       "doing": {
+        "near": "walk"
+       },
+       "change": 0.01,
+       "near": 0.1898
+      },
+      {
+       "t": 4.1,
+       "doing": {
+        "near": "walk"
+       },
+       "change": 0.0525,
+       "near": 0.2294
+      },
+      {
+       "t": 6.1,
+       "doing": {
+        "near": "wave"
+       },
+       "change": 0.0591,
+       "near": 0.2293
+      },
+      {
+       "t": 8.1,
+       "doing": {
+        "near": "wave"
+       },
+       "change": 0.0306,
+       "near": 0.2323
+      },
+      {
+       "t": 10.1,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0232,
+       "near": 0.2333
+      },
+      {
+       "t": 12.1,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0125,
+       "near": 0.2324
+      },
+      {
+       "t": 14.1,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0122,
+       "near": 0.2334
+      },
+      {
+       "t": 16.1,
+       "doing": {
+        "near": "bow"
+       },
+       "change": 0.0626,
+       "near": 0.2044
+      },
+      {
+       "t": 18.1,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0635,
+       "near": 0.2308
+      },
+      {
+       "t": 20.1,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0129,
+       "near": 0.2323
+      },
+      {
+       "t": 22.1,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0126,
+       "near": 0.2316
+      },
+      {
+       "t": 24.1,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0134,
+       "near": 0.2314
+      },
+      {
+       "t": 26.1,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.012,
+       "near": 0.2309
+      },
+      {
+       "t": 28.1,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0119,
+       "near": 0.2311
+      }
+     ],
+     "by_near_person": 15,
+     "while": [
+      "bow",
+      "standing",
+      "walk",
+      "wave"
+     ]
+    },
+    "R=2.5 distance=z": {
+     "glances": 8,
+     "at": [
+      {
+       "t": 2.1,
+       "doing": {
+        "near": "walk"
+       },
+       "change": 0.0044,
+       "near": 0.2547
+      },
+      {
+       "t": 4.1,
+       "doing": {
+        "near": "walk"
+       },
+       "change": 0.0291,
+       "near": 0.289
+      },
+      {
+       "t": 6.1,
+       "doing": {
+        "near": "wave"
+       },
+       "change": 0.0229,
+       "near": 0.289
+      },
+      {
+       "t": 8.1,
+       "doing": {
+        "near": "wave"
+       },
+       "change": 0.0066,
+       "near": 0.2926
+      },
+      {
+       "t": 10.1,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0049,
+       "near": 0.2944
+      },
+      {
+       "t": 15.0,
+       "doing": {
+        "near": "bow"
+       },
+       "change": 0.0064,
+       "near": 0.292
+      },
+      {
+       "t": 17.0,
+       "doing": {
+        "near": "bow"
+       },
+       "change": 0.0304,
+       "near": 0.2873
+      },
+      {
+       "t": 19.0,
+       "doing": {
+        "near": "standing"
+       },
+       "change": 0.0232,
+       "near": 0.2915
+      }
+     ],
+     "by_near_person": 8,
+     "while": [
+      "bow",
+      "standing",
+      "walk",
+      "wave"
+     ]
+    }
+   }
+  },
+  "both": {
+   "geometry": {
+    "head_camera_world_m": [
+     0.245,
+     0.028,
+     1.538
+    ],
+    "noise": true,
+    "walker_distance_m": {
+     "hip_min": 3.276,
+     "hip_max": 3.741,
+     "nearest_point_min": 2.964,
+     "z_min": 2.865
+    },
+    "near_distance_m": {
+     "hip_min": 1.793,
+     "hip_max": 4.014,
+     "nearest_point_min": 1.339,
+     "z_min": 1.338,
+     "standing_hip_m": 1.797
+    }
+   },
+   "frames": 300,
+   "own_mask_ms": {
+    "median": 3.57,
+    "p90": 3.73
+   },
+   "near_share_median": 0.2309,
+   "configs": {
+    "R=1.5": {
+     "glances": 0,
+     "at": [],
+     "by_near_person": 0,
+     "while": []
+    },
+    "R=2": {
+     "glances": 7,
+     "at": [
+      {
+       "t": 2.8,
+       "doing": {
+        "walker": "walk0",
+        "near": "walk"
+       },
+       "change": 0.0073,
+       "near": 0.1979
+      },
+      {
+       "t": 4.8,
+       "doing": {
+        "walker": "walk1",
+        "near": "standing"
+       },
+       "change": 0.0262,
+       "near": 0.2174
+      },
+      {
+       "t": 6.8,
+       "doing": {
+        "walker": "standing",
+        "near": "wave"
+       },
+       "change": 0.031,
+       "near": 0.232
+      },
+      {
+       "t": 8.8,
+       "doing": {
+        "walker": "walk2",
+        "near": "standing"
+       },
+       "change": 0.0052,
+       "near": 0.2298
+      },
+      {
+       "t": 15.0,
+       "doing": {
+        "walker": "standing",
+        "near": "bow"
+       },
+       "change": 0.0062,
+       "near": 0.2295
+      },
+      {
+       "t": 17.0,
+       "doing": {
+        "walker": "walk4",
+        "near": "bow"
+       },
+       "change": 0.0296,
+       "near": 0.2253
+      },
+      {
+       "t": 19.0,
+       "doing": {
+        "walker": "standing",
+        "near": "standing"
+       },
+       "change": 0.0219,
+       "near": 0.2301
+      }
+     ],
+     "by_near_person": 7,
+     "while": [
+      "bow",
+      "standing",
+      "walk",
+      "wave"
+     ]
+    },
+    "R=2.5": {
+     "glances": 7,
+     "at": [
+      {
+       "t": 2.2,
+       "doing": {
+        "walker": "walk0",
+        "near": "walk"
+       },
+       "change": 0.0096,
+       "near": 0.2025
+      },
+      {
+       "t": 4.2,
+       "doing": {
+        "walker": "walk1",
+        "near": "walk"
+       },
+       "change": 0.03,
+       "near": 0.2274
+      },
+      {
+       "t": 6.2,
+       "doing": {
+        "walker": "walk1",
+        "near": "wave"
+       },
+       "change": 0.0268,
+       "near": 0.2349
+      },
+      {
+       "t": 8.2,
+       "doing": {
+        "walker": "walk2",
+        "near": "wave"
+       },
+       "change": 0.0061,
+       "near": 0.2316
+      },
+      {
+       "t": 14.4,
+       "doing": {
+        "walker": "walk3",
+        "near": "bow"
+       },
+       "change": 0.0031,
+       "near": 0.2323
+      },
+      {
+       "t": 16.4,
+       "doing": {
+        "walker": "walk4",
+        "near": "bow"
+       },
+       "change": 0.0324,
+       "near": 0.2071
+      },
+      {
+       "t": 18.4,
+       "doing": {
+        "walker": "standing",
+        "near": "standing"
+       },
+       "change": 0.0341,
+       "near": 0.2311
+      }
+     ],
+     "by_near_person": 7,
+     "while": [
+      "bow",
+      "standing",
+      "walk",
+      "wave"
+     ]
+    },
+    "R=3": {
+     "glances": 8,
+     "at": [
+      {
+       "t": 1.6,
+       "doing": {
+        "walker": "walk0",
+        "near": "walk"
+       },
+       "change": 0.0059,
+       "near": 0.2542
+      },
+      {
+       "t": 3.6,
+       "doing": {
+        "walker": "standing",
+        "near": "walk"
+       },
+       "change": 0.03,
+       "near": 0.2679
+      },
+      {
+       "t": 5.6,
+       "doing": {
+        "walker": "walk1",
+        "near": "standing"
+       },
+       "change": 0.0246,
+       "near": 0.2764
+      },
+      {
+       "t": 7.6,
+       "doing": {
+        "walker": "standing",
+        "near": "wave"
+       },
+       "change": 0.0311,
+       "near": 0.2878
+      },
+      {
+       "t": 9.6,
+       "doing": {
+        "walker": "walk2",
+        "near": "standing"
+       },
+       "change": 0.0062,
+       "near": 0.2886
+      },
+      {
+       "t": 14.7,
+       "doing": {
+        "walker": "standing",
+        "near": "bow"
+       },
+       "change": 0.0026,
+       "near": 0.2867
+      },
+      {
+       "t": 16.7,
+       "doing": {
+        "walker": "walk4",
+        "near": "bow"
+       },
+       "change": 0.0307,
+       "near": 0.2621
+      },
+      {
+       "t": 18.7,
+       "doing": {
+        "walker": "standing",
+        "near": "standing"
+       },
+       "change": 0.0317,
+       "near": 0.2853
+      }
+     ],
+     "by_near_person": 8,
+     "while": [
+      "bow",
+      "standing",
+      "walk",
+      "wave"
+     ]
+    },
+    "R=2.5 share x0.5": {
+     "glances": 8,
+     "at": [
+      {
+       "t": 2.1,
+       "doing": {
+        "walker": "walk0",
+        "near": "walk"
+       },
+       "change": 0.0019,
+       "near": 0.1898
+      },
+      {
+       "t": 4.1,
+       "doing": {
+        "walker": "walk1",
+        "near": "walk"
+       },
+       "change": 0.0271,
+       "near": 0.2294
+      },
+      {
+       "t": 6.1,
+       "doing": {
+        "walker": "walk1",
+        "near": "wave"
+       },
+       "change": 0.0227,
+       "near": 0.2293
+      },
+      {
+       "t": 8.1,
+       "doing": {
+        "walker": "walk2",
+        "near": "wave"
+       },
+       "change": 0.0066,
+       "near": 0.2323
+      },
+      {
+       "t": 10.1,
+       "doing": {
+        "walker": "walk2",
+        "near": "standing"
+       },
+       "change": 0.0049,
+       "near": 0.2333
+      },
+      {
+       "t": 14.6,
+       "doing": {
+        "walker": "standing",
+        "near": "bow"
+       },
+       "change": 0.0016,
+       "near": 0.2309
+      },
+      {
+       "t": 16.6,
+       "doing": {
+        "walker": "walk4",
+        "near": "bow"
+       },
+       "change": 0.0323,
+       "near": 0.2037
+      },
+      {
+       "t": 18.6,
+       "doing": {
+        "walker": "standing",
+        "near": "standing"
+       },
+       "change": 0.0331,
+       "near": 0.2299
+      }
+     ],
+     "by_near_person": 8,
+     "while": [
+      "bow",
+      "standing",
+      "walk",
+      "wave"
+     ]
+    },
+    "R=2.5 share x2": {
+     "glances": 7,
+     "at": [
+      {
+       "t": 2.2,
+       "doing": {
+        "walker": "walk0",
+        "near": "walk"
+       },
+       "change": 0.0096,
+       "near": 0.2025
+      },
+      {
+       "t": 4.2,
+       "doing": {
+        "walker": "walk1",
+        "near": "walk"
+       },
+       "change": 0.03,
+       "near": 0.2274
+      },
+      {
+       "t": 6.2,
+       "doing": {
+        "walker": "walk1",
+        "near": "wave"
+       },
+       "change": 0.0268,
+       "near": 0.2349
+      },
+      {
+       "t": 8.2,
+       "doing": {
+        "walker": "walk2",
+        "near": "wave"
+       },
+       "change": 0.0061,
+       "near": 0.2316
+      },
+      {
+       "t": 15.0,
+       "doing": {
+        "walker": "standing",
+        "near": "bow"
+       },
+       "change": 0.0079,
+       "near": 0.2313
+      },
+      {
+       "t": 17.0,
+       "doing": {
+        "walker": "walk4",
+        "near": "bow"
+       },
+       "change": 0.0306,
+       "near": 0.2275
+      },
+      {
+       "t": 19.0,
+       "doing": {
+        "walker": "standing",
+        "near": "standing"
+       },
+       "change": 0.023,
+       "near": 0.2314
+      }
+     ],
+     "by_near_person": 7,
+     "while": [
+      "bow",
+      "standing",
+      "walk",
+      "wave"
+     ]
+    },
+    "R=2.5 signal=color": {
+     "glances": 8,
+     "at": [
+      {
+       "t": 2.2,
+       "doing": {
+        "walker": "walk0",
+        "near": "walk"
+       },
+       "change": 0.0096,
+       "near": 0.2025
+      },
+      {
+       "t": 4.2,
+       "doing": {
+        "walker": "walk1",
+        "near": "walk"
+       },
+       "change": 0.03,
+       "near": 0.2274
+      },
+      {
+       "t": 6.2,
+       "doing": {
+        "walker": "walk1",
+        "near": "wave"
+       },
+       "change": 0.029,
+       "near": 0.2349
+      },
+      {
+       "t": 8.2,
+       "doing": {
+        "walker": "walk2",
+        "near": "wave"
+       },
+       "change": 0.0086,
+       "near": 0.2316
+      },
+      {
+       "t": 10.2,
+       "doing": {
+        "walker": "walk2",
+        "near": "standing"
+       },
+       "change": 0.0056,
+       "near": 0.2333
+      },
+      {
+       "t": 14.6,
+       "doing": {
+        "walker": "standing",
+        "near": "bow"
+       },
+       "change": 0.0036,
+       "near": 0.2309
+      },
+      {
+       "t": 16.6,
+       "doing": {
+        "walker": "walk4",
+        "near": "bow"
+       },
+       "change": 0.0331,
+       "near": 0.2037
+      },
+      {
+       "t": 18.6,
+       "doing": {
+        "walker": "standing",
+        "near": "standing"
+       },
+       "change": 0.0334,
+       "near": 0.2299
+      }
+     ],
+     "by_near_person": 8,
+     "while": [
+      "bow",
+      "standing",
+      "walk",
+      "wave"
+     ]
+    },
+    "R=2.5 signal=either": {
+     "glances": 15,
+     "at": [
+      {
+       "t": 0.1,
+       "doing": {
+        "walker": "walk0",
+        "near": "walk"
+       },
+       "change": 0.0071,
+       "near": 0.1856
+      },
+      {
+       "t": 2.1,
+       "doing": {
+        "walker": "walk0",
+        "near": "walk"
+       },
+       "change": 0.01,
+       "near": 0.1898
+      },
+      {
+       "t": 4.1,
+       "doing": {
+        "walker": "walk1",
+        "near": "walk"
+       },
+       "change": 0.0525,
+       "near": 0.2294
+      },
+      {
+       "t": 6.1,
+       "doing": {
+        "walker": "walk1",
+        "near": "wave"
+       },
+       "change": 0.0591,
+       "near": 0.2293
+      },
+      {
+       "t": 8.1,
+       "doing": {
+        "walker": "walk2",
+        "near": "wave"
+       },
+       "change": 0.0306,
+       "near": 0.2323
+      },
+      {
+       "t": 10.1,
+       "doing": {
+        "walker": "walk2",
+        "near": "standing"
+       },
+       "change": 0.0232,
+       "near": 0.2333
+      },
+      {
+       "t": 12.1,
+       "doing": {
+        "walker": "walk3",
+        "near": "standing"
+       },
+       "change": 0.0125,
+       "near": 0.2324
+      },
+      {
+       "t": 14.1,
+       "doing": {
+        "walker": "walk3",
+        "near": "standing"
+       },
+       "change": 0.0124,
+       "near": 0.2334
+      },
+      {
+       "t": 16.1,
+       "doing": {
+        "walker": "walk4",
+        "near": "bow"
+       },
+       "change": 0.0626,
+       "near": 0.2044
+      },
+      {
+       "t": 18.1,
+       "doing": {
+        "walker": "walk4",
+        "near": "standing"
+       },
+       "change": 0.0635,
+       "near": 0.2308
+      },
+      {
+       "t": 20.1,
+       "doing": {
+        "walker": "walk5",
+        "near": "standing"
+       },
+       "change": 0.0129,
+       "near": 0.2323
+      },
+      {
+       "t": 22.1,
+       "doing": {
+        "walker": "walk5",
+        "near": "standing"
+       },
+       "change": 0.013,
+       "near": 0.2316
+      },
+      {
+       "t": 24.1,
+       "doing": {
+        "walker": "walk6",
+        "near": "standing"
+       },
+       "change": 0.0134,
+       "near": 0.2314
+      },
+      {
+       "t": 26.1,
+       "doing": {
+        "walker": "standing",
+        "near": "standing"
+       },
+       "change": 0.0122,
+       "near": 0.2309
+      },
+      {
+       "t": 28.1,
+       "doing": {
+        "walker": "walk7",
+        "near": "standing"
+       },
+       "change": 0.0119,
+       "near": 0.2311
+      }
+     ],
+     "by_near_person": 15,
+     "while": [
+      "bow",
+      "standing",
+      "walk",
+      "wave"
+     ]
+    },
+    "R=2.5 distance=z": {
+     "glances": 8,
+     "at": [
+      {
+       "t": 2.1,
+       "doing": {
+        "walker": "walk0",
+        "near": "walk"
+       },
+       "change": 0.0044,
+       "near": 0.2547
+      },
+      {
+       "t": 4.1,
+       "doing": {
+        "walker": "walk1",
+        "near": "walk"
+       },
+       "change": 0.0291,
+       "near": 0.289
+      },
+      {
+       "t": 6.1,
+       "doing": {
+        "walker": "walk1",
+        "near": "wave"
+       },
+       "change": 0.0229,
+       "near": 0.289
+      },
+      {
+       "t": 8.1,
+       "doing": {
+        "walker": "walk2",
+        "near": "wave"
+       },
+       "change": 0.0066,
+       "near": 0.2926
+      },
+      {
+       "t": 10.1,
+       "doing": {
+        "walker": "walk2",
+        "near": "standing"
+       },
+       "change": 0.0049,
+       "near": 0.2944
+      },
+      {
+       "t": 15.0,
+       "doing": {
+        "walker": "standing",
+        "near": "bow"
+       },
+       "change": 0.0064,
+       "near": 0.292
+      },
+      {
+       "t": 17.0,
+       "doing": {
+        "walker": "walk4",
+        "near": "bow"
+       },
+       "change": 0.0306,
+       "near": 0.2873
+      },
+      {
+       "t": 19.0,
+       "doing": {
+        "walker": "standing",
+        "near": "standing"
+       },
+       "change": 0.0231,
+       "near": 0.2915
+      }
+     ],
+     "by_near_person": 8,
+     "while": [
+      "bow",
+      "standing",
+      "walk",
+      "wave"
+     ]
+    }
+   }
+  },
+  "arm": {
+   "geometry": {
+    "head_camera_world_m": [
+     0.245,
+     0.028,
+     1.538
+    ],
+    "noise": true
+   },
+   "frames": 160,
+   "own_mask_ms": {
+    "median": 3.82,
+    "p90": 4.3
+   },
+   "near_share_median": 0.1867,
+   "configs": {
+    "default, own-body mask on, blind off": {
+     "glances": 0,
+     "at": []
+    },
+    "default, own-body mask off, blind off": {
+     "glances": 8,
+     "at": [
+      {
+       "t": 0.1,
+       "doing": {},
+       "change": 0.0127,
+       "near": 0.1851
+      },
+      {
+       "t": 2.1,
+       "doing": {},
+       "change": 0.0389,
+       "near": 0.1876
+      },
+      {
+       "t": 4.1,
+       "doing": {},
+       "change": 0.0123,
+       "near": 0.186
+      },
+      {
+       "t": 6.1,
+       "doing": {},
+       "change": 0.04,
+       "near": 0.1842
+      },
+      {
+       "t": 8.1,
+       "doing": {},
+       "change": 0.0121,
+       "near": 0.1847
+      },
+      {
+       "t": 10.1,
+       "doing": {},
+       "change": 0.04,
+       "near": 0.1862
+      },
+      {
+       "t": 12.1,
+       "doing": {},
+       "change": 0.0121,
+       "near": 0.1863
+      },
+      {
+       "t": 14.1,
+       "doing": {},
+       "change": 0.0394,
+       "near": 0.1868
+      }
+     ]
+    },
+    "default, mask off, blind on (the policy)": {
+     "glances": 0,
+     "at": []
+    }
+   }
+  }
+ }
+}

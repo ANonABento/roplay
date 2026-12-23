@@ -1,0 +1,28 @@
+{
+ "joints": {
+  "idx01_body_joint1": -0.6923869441816463,
+  "idx02_body_joint2": 1.5638378246406446,
+  "idx03_body_joint3": -0.8666579485457929,
+  "idx04_body_joint4": 0.0,
+  "idx05_body_joint5": 0.0,
+  "idx11_head_joint1": 0.0,
+  "idx12_head_joint2": 0.0,
+  "idx13_head_joint3": 0.34978817102572707,
+  "idx21_arm_l_joint1": 1.2921543592480293,
+  "idx22_arm_l_joint2": -1.598134540911914,
+  "idx23_arm_l_joint3": -1.5666733939007067,
+  "idx24_arm_l_joint4": -1.5670462231375124,
+  "idx25_arm_l_joint5": -0.0066096595620513095,
+  "idx26_arm_l_joint6": 0.002022697479526082,
+  "idx27_arm_l_joint7": -0.015374202604334784,
+  "idx61_arm_r_joint1": -1.3842470356647012,
+  "idx62_arm_r_joint2": -1.5462714094744114,
+  "idx63_arm_r_joint3": 1.5653539307386268,
+  "idx64_arm_r_joint4": -1.5667618374805083,
+  "idx65_arm_r_joint5": 0.0005054946065079402,
+  "idx66_arm_r_joint6": 0.001960739036765389,
+  "idx67_arm_r_joint7": 0.04997517659332933
+ },
+ "source": "look",
+ "twin": false
+}

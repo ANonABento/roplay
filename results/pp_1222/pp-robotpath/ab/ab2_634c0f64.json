@@ -1,0 +1,1450 @@
+{
+ "root": "ab2",
+ "base": "B2",
+ "arms": {
+  "B2": {
+   "seeds": [
+    2,
+    7,
+    11,
+    13,
+    17,
+    19,
+    23,
+    29,
+    31,
+    37
+   ],
+   "returns_pct": [
+    39.091,
+    2.649,
+    10
+   ],
+   "returned_balls": [
+    39,
+    99
+   ],
+   "late_jobs": 0,
+   "submitted_jobs": 600,
+   "applied_jobs": 128,
+   "plan_p90_ms": [
+    78.2,
+    0.194,
+    10
+   ],
+   "acc_p99": [
+    22.164,
+    2.211,
+    10
+   ],
+   "acc_p999": [
+    139.963,
+    11.839,
+    10
+   ],
+   "acc_max": 216.0,
+   "glide_acc_p99": [
+    39.048,
+    6.492,
+    10
+   ],
+   "glide_acc_max": 167.4,
+   "aborts": 0,
+   "no_swing": 17,
+   "faults": [],
+   "per_seed": {
+    "11": {
+     "balls": 10,
+     "returned": 3,
+     "jobs": 61,
+     "submitted": 61,
+     "applied": 10,
+     "late": 0,
+     "plan_p50": 71.4,
+     "plan_p90": 78.4,
+     "acc_p99": 17.026465215456394,
+     "acc_p999": 62.8600101223869,
+     "acc_max": 78.54024584893158,
+     "ticks": 2137,
+     "glide_acc_p99": 6.035126971409496,
+     "glide_acc_max": 149.00852877798164,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "13": {
+     "balls": 10,
+     "returned": 4,
+     "jobs": 65,
+     "submitted": 65,
+     "applied": 16,
+     "late": 0,
+     "plan_p50": 73.3,
+     "plan_p90": 79.2,
+     "acc_p99": 20.56267704361975,
+     "acc_p999": 142.9736944275148,
+     "acc_max": 200.3842860411865,
+     "ticks": 2205,
+     "glide_acc_p99": 58.46512695306822,
+     "glide_acc_max": 135.75913463134307,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "17": {
+     "balls": 10,
+     "returned": 4,
+     "jobs": 61,
+     "submitted": 61,
+     "applied": 14,
+     "late": 0,
+     "plan_p50": 71.9,
+     "plan_p90": 77.6,
+     "acc_p99": 37.41312959936727,
+     "acc_p999": 194.24428907968525,
+     "acc_max": 211.16430301212998,
+     "ticks": 2069,
+     "glide_acc_p99": 39.73405474962454,
+     "glide_acc_max": 152.36583655119531,
+     "aborts": 0,
+     "no_swing": 1,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "19": {
+     "balls": 9,
+     "returned": 3,
+     "jobs": 64,
+     "submitted": 64,
+     "applied": 7,
+     "late": 0,
+     "plan_p50": 72.6,
+     "plan_p90": 77.8,
+     "acc_p99": 16.374538894176332,
+     "acc_p999": 129.95897767409824,
+     "acc_max": 196.52936210389348,
+     "ticks": 2280,
+     "glide_acc_p99": 44.812211502308145,
+     "glide_acc_max": 107.4624497548574,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "2": {
+     "balls": 9,
+     "returned": 2,
+     "jobs": 51,
+     "submitted": 51,
+     "applied": 11,
+     "late": 0,
+     "plan_p50": 72.7,
+     "plan_p90": 77.9,
+     "acc_p99": 16.965040261215048,
+     "acc_p999": 141.19215894667585,
+     "acc_max": 179.3999885410658,
+     "ticks": 2435,
+     "glide_acc_p99": 14.502672259486147,
+     "glide_acc_max": 148.49628479673555,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "23": {
+     "balls": 9,
+     "returned": 4,
+     "jobs": 56,
+     "submitted": 56,
+     "applied": 10,
+     "late": 0,
+     "plan_p50": 72.8,
+     "plan_p90": 77.8,
+     "acc_p99": 16.431281216666267,
+     "acc_p999": 125.23163557108876,
+     "acc_max": 187.38520543983222,
+     "ticks": 2261,
+     "glide_acc_p99": 23.13472311577769,
+     "glide_acc_max": 130.1580325982748,
+     "aborts": 0,
+     "no_swing": 3,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "29": {
+     "balls": 11,
+     "returned": 5,
+     "jobs": 67,
+     "submitted": 67,
+     "applied": 17,
+     "late": 0,
+     "plan_p50": 72.4,
+     "plan_p90": 79.2,
+     "acc_p99": 28.20747416527258,
+     "acc_p999": 180.46712231754893,
+     "acc_max": 216.01003934655517,
+     "ticks": 2398,
+     "glide_acc_p99": 40.508112187711916,
+     "glide_acc_max": 130.6558550280573,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "31": {
+     "balls": 10,
+     "returned": 5,
+     "jobs": 57,
+     "submitted": 57,
+     "applied": 15,
+     "late": 0,
+     "plan_p50": 73.7,
+     "plan_p90": 78.5,
+     "acc_p99": 22.956804018001954,
+     "acc_p999": 123.85476382869255,
+     "acc_max": 174.7235180659406,
+     "ticks": 1957,
+     "glide_acc_p99": 68.02550866271613,
+     "glide_acc_max": 167.3760227550053,
+     "aborts": 0,
+     "no_swing": 1,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "37": {
+     "balls": 11,
+     "returned": 5,
+     "jobs": 54,
+     "submitted": 54,
+     "applied": 14,
+     "late": 0,
+     "plan_p50": 70.9,
+     "plan_p90": 77.5,
+     "acc_p99": 27.69569228334999,
+     "acc_p999": 175.0833669587071,
+     "acc_max": 190.0752891205038,
+     "ticks": 2280,
+     "glide_acc_p99": 32.66219184483932,
+     "glide_acc_max": 152.05629563840222,
+     "aborts": 0,
+     "no_swing": 0,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "7": {
+     "balls": 10,
+     "returned": 4,
+     "jobs": 64,
+     "submitted": 64,
+     "applied": 14,
+     "late": 0,
+     "plan_p50": 72.6,
+     "plan_p90": 78.1,
+     "acc_p99": 18.011742771390807,
+     "acc_p999": 123.76127722227926,
+     "acc_max": 185.5894786675379,
+     "ticks": 2045,
+     "glide_acc_p99": 62.596164935696216,
+     "glide_acc_max": 129.83542655046824,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    }
+   }
+  },
+  "E2": {
+   "seeds": [
+    2,
+    7,
+    11,
+    13,
+    17,
+    19,
+    23,
+    29,
+    31,
+    37
+   ],
+   "returns_pct": [
+    39.356,
+    2.198,
+    10
+   ],
+   "returned_balls": [
+    38,
+    97
+   ],
+   "late_jobs": 0,
+   "submitted_jobs": 615,
+   "applied_jobs": 112,
+   "plan_p90_ms": [
+    78.19,
+    0.19,
+    10
+   ],
+   "acc_p99": [
+    16.058,
+    0.353,
+    10
+   ],
+   "acc_p999": [
+    27.029,
+    2.534,
+    10
+   ],
+   "acc_max": 102.7,
+   "glide_acc_p99": [
+    29.174,
+    5.374,
+    10
+   ],
+   "glide_acc_max": 189.7,
+   "aborts": 0,
+   "no_swing": 19,
+   "faults": [],
+   "per_seed": {
+    "11": {
+     "balls": 10,
+     "returned": 4,
+     "jobs": 68,
+     "submitted": 68,
+     "applied": 10,
+     "late": 0,
+     "plan_p50": 71.7,
+     "plan_p90": 78.1,
+     "acc_p99": 16.57789084992358,
+     "acc_p999": 18.032910939506195,
+     "acc_max": 43.798172138815566,
+     "ticks": 2175,
+     "glide_acc_p99": 25.441335467374145,
+     "glide_acc_max": 149.00852877798164,
+     "aborts": 0,
+     "no_swing": 3,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "13": {
+     "balls": 11,
+     "returned": 4,
+     "jobs": 66,
+     "submitted": 66,
+     "applied": 12,
+     "late": 0,
+     "plan_p50": 73.3,
+     "plan_p90": 79.2,
+     "acc_p99": 15.390979104164673,
+     "acc_p999": 37.87456672739639,
+     "acc_max": 62.06311630641377,
+     "ticks": 2254,
+     "glide_acc_p99": 40.12234395599182,
+     "glide_acc_max": 149.35224254008972,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "17": {
+     "balls": 10,
+     "returned": 4,
+     "jobs": 58,
+     "submitted": 58,
+     "applied": 15,
+     "late": 0,
+     "plan_p50": 72.3,
+     "plan_p90": 77.6,
+     "acc_p99": 15.697041820290536,
+     "acc_p999": 30.399335291907633,
+     "acc_max": 58.867061715935606,
+     "ticks": 2029,
+     "glide_acc_p99": 9.281795921230211,
+     "glide_acc_max": 156.68183688184615,
+     "aborts": 0,
+     "no_swing": 0,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "19": {
+     "balls": 9,
+     "returned": 3,
+     "jobs": 62,
+     "submitted": 62,
+     "applied": 9,
+     "late": 0,
+     "plan_p50": 72.6,
+     "plan_p90": 77.7,
+     "acc_p99": 15.978473424133394,
+     "acc_p999": 21.9729723027772,
+     "acc_max": 82.37251300270272,
+     "ticks": 2426,
+     "glide_acc_p99": 17.27318875173841,
+     "glide_acc_max": 128.04349352428338,
+     "aborts": 0,
+     "no_swing": 1,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "2": {
+     "balls": 10,
+     "returned": 3,
+     "jobs": 75,
+     "submitted": 75,
+     "applied": 12,
+     "late": 0,
+     "plan_p50": 72.7,
+     "plan_p90": 78.1,
+     "acc_p99": 15.835776428318185,
+     "acc_p999": 21.33085932562908,
+     "acc_max": 25.196564827468958,
+     "ticks": 2474,
+     "glide_acc_p99": 52.383921789670815,
+     "glide_acc_max": 107.4624497548574,
+     "aborts": 0,
+     "no_swing": 4,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "23": {
+     "balls": 9,
+     "returned": 4,
+     "jobs": 55,
+     "submitted": 55,
+     "applied": 9,
+     "late": 0,
+     "plan_p50": 73.1,
+     "plan_p90": 77.8,
+     "acc_p99": 16.371509033028914,
+     "acc_p999": 22.916300053963024,
+     "acc_max": 32.4134965495086,
+     "ticks": 2176,
+     "glide_acc_p99": 43.7860077621727,
+     "glide_acc_max": 136.70550712039207,
+     "aborts": 0,
+     "no_swing": 1,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "29": {
+     "balls": 9,
+     "returned": 5,
+     "jobs": 56,
+     "submitted": 56,
+     "applied": 17,
+     "late": 0,
+     "plan_p50": 72.5,
+     "plan_p90": 79.2,
+     "acc_p99": 18.081267293762405,
+     "acc_p999": 34.77394046775874,
+     "acc_max": 53.94971729069024,
+     "ticks": 1791,
+     "glide_acc_p99": 52.969370577094786,
+     "glide_acc_max": 159.20312217213896,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "31": {
+     "balls": 10,
+     "returned": 4,
+     "jobs": 64,
+     "submitted": 64,
+     "applied": 12,
+     "late": 0,
+     "plan_p50": 73.9,
+     "plan_p90": 78.5,
+     "acc_p99": 16.221909630159335,
+     "acc_p999": 40.03005140855115,
+     "acc_max": 102.67824180064724,
+     "ticks": 2244,
+     "glide_acc_p99": 26.23018176025503,
+     "glide_acc_max": 189.68906138959116,
+     "aborts": 0,
+     "no_swing": 1,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "37": {
+     "balls": 8,
+     "returned": 3,
+     "jobs": 50,
+     "submitted": 50,
+     "applied": 6,
+     "late": 0,
+     "plan_p50": 71.1,
+     "plan_p90": 77.6,
+     "acc_p99": 13.688916140327844,
+     "acc_p999": 20.37119070121376,
+     "acc_max": 34.608771157833345,
+     "ticks": 2026,
+     "glide_acc_p99": 15.2803468678309,
+     "glide_acc_max": 140.741915390597,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    },
+    "7": {
+     "balls": 11,
+     "returned": 4,
+     "jobs": 61,
+     "submitted": 61,
+     "applied": 10,
+     "late": 0,
+     "plan_p50": 72.6,
+     "plan_p90": 78.1,
+     "acc_p99": 16.7312879165532,
+     "acc_p999": 22.5850431702736,
+     "acc_max": 56.515640750122806,
+     "ticks": 2128,
+     "glide_acc_p99": 8.971388334375574,
+     "glide_acc_max": 129.00380605696682,
+     "aborts": 0,
+     "no_swing": 3,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       null
+      ]
+     }
+    }
+   },
+   "paired_vs_base": {
+    "seeds": [
+     2,
+     7,
+     11,
+     13,
+     17,
+     19,
+     23,
+     29,
+     31,
+     37
+    ],
+    "returns_pts": [
+     0.265,
+     2.24,
+     10
+    ],
+    "acc_p99": [
+     -6.107,
+     2.292,
+     10
+    ]
+   }
+  },
+  "F2": {
+   "seeds": [
+    2,
+    7,
+    11,
+    13,
+    17,
+    19,
+    23,
+    29,
+    31,
+    37
+   ],
+   "returns_pct": [
+    38.881,
+    2.012,
+    10
+   ],
+   "returned_balls": [
+    38,
+    98
+   ],
+   "late_jobs": 0,
+   "submitted_jobs": 609,
+   "applied_jobs": 118,
+   "plan_p90_ms": [
+    78.2,
+    0.19,
+    10
+   ],
+   "acc_p99": [
+    16.652,
+    0.451,
+    10
+   ],
+   "acc_p999": [
+    27.381,
+    1.325,
+    10
+   ],
+   "acc_max": 30.0,
+   "glide_acc_p99": [
+    27.71,
+    5.496,
+    10
+   ],
+   "glide_acc_max": 189.7,
+   "aborts": 0,
+   "no_swing": 19,
+   "faults": [],
+   "per_seed": {
+    "11": {
+     "balls": 10,
+     "returned": 4,
+     "jobs": 68,
+     "submitted": 68,
+     "applied": 10,
+     "late": 0,
+     "plan_p50": 71.7,
+     "plan_p90": 78.1,
+     "acc_p99": 16.664372549033327,
+     "acc_p999": 18.695156714154937,
+     "acc_max": 30.000000000034394,
+     "ticks": 2175,
+     "glide_acc_p99": 25.441335467374145,
+     "glide_acc_max": 149.00852877798164,
+     "aborts": 0,
+     "no_swing": 3,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "13": {
+     "balls": 11,
+     "returned": 4,
+     "jobs": 66,
+     "submitted": 66,
+     "applied": 12,
+     "late": 0,
+     "plan_p50": 73.3,
+     "plan_p90": 79.2,
+     "acc_p99": 15.531104093959145,
+     "acc_p999": 29.999999999927812,
+     "acc_max": 30.000000000034394,
+     "ticks": 2254,
+     "glide_acc_p99": 40.12234395599182,
+     "glide_acc_max": 149.35224254008972,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "17": {
+     "balls": 10,
+     "returned": 4,
+     "jobs": 58,
+     "submitted": 58,
+     "applied": 15,
+     "late": 0,
+     "plan_p50": 72.3,
+     "plan_p90": 77.6,
+     "acc_p99": 16.166854577174465,
+     "acc_p999": 29.999999999927777,
+     "acc_max": 30.00000000003439,
+     "ticks": 2030,
+     "glide_acc_p99": 9.281795921230211,
+     "glide_acc_max": 156.68183688184615,
+     "aborts": 0,
+     "no_swing": 0,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "19": {
+     "balls": 9,
+     "returned": 3,
+     "jobs": 62,
+     "submitted": 62,
+     "applied": 9,
+     "late": 0,
+     "plan_p50": 72.6,
+     "plan_p90": 77.7,
+     "acc_p99": 16.6998030969236,
+     "acc_p999": 29.9999999999267,
+     "acc_max": 29.999999999927812,
+     "ticks": 2463,
+     "glide_acc_p99": 17.27318875173841,
+     "glide_acc_max": 128.04349352428338,
+     "aborts": 0,
+     "no_swing": 1,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "2": {
+     "balls": 11,
+     "returned": 4,
+     "jobs": 72,
+     "submitted": 72,
+     "applied": 16,
+     "late": 0,
+     "plan_p50": 72.6,
+     "plan_p90": 78.2,
+     "acc_p99": 18.451561508215978,
+     "acc_p999": 29.999999999925592,
+     "acc_max": 29.999999999926704,
+     "ticks": 2248,
+     "glide_acc_p99": 50.32036182226268,
+     "glide_acc_max": 130.1634994358663,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "23": {
+     "balls": 10,
+     "returned": 4,
+     "jobs": 58,
+     "submitted": 58,
+     "applied": 9,
+     "late": 0,
+     "plan_p50": 72.8,
+     "plan_p90": 77.8,
+     "acc_p99": 16.248704218424436,
+     "acc_p999": 23.796689805554703,
+     "acc_max": 30.00000000003217,
+     "ticks": 2433,
+     "glide_acc_p99": 43.7860077621727,
+     "glide_acc_max": 136.70550712039207,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "29": {
+     "balls": 9,
+     "returned": 5,
+     "jobs": 56,
+     "submitted": 56,
+     "applied": 17,
+     "late": 0,
+     "plan_p50": 72.5,
+     "plan_p90": 79.2,
+     "acc_p99": 18.24900035801672,
+     "acc_p999": 30.00000000003439,
+     "acc_max": 30.000000000034394,
+     "ticks": 1791,
+     "glide_acc_p99": 52.969370577094786,
+     "glide_acc_max": 159.20312217213896,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "31": {
+     "balls": 9,
+     "returned": 3,
+     "jobs": 58,
+     "submitted": 58,
+     "applied": 14,
+     "late": 0,
+     "plan_p50": 73.2,
+     "plan_p90": 78.5,
+     "acc_p99": 18.094434868210456,
+     "acc_p999": 30.000000000034394,
+     "acc_max": 30.000000000034394,
+     "ticks": 2280,
+     "glide_acc_p99": 13.670683423710923,
+     "glide_acc_max": 189.68906138959116,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "37": {
+     "balls": 8,
+     "returned": 3,
+     "jobs": 50,
+     "submitted": 50,
+     "applied": 6,
+     "late": 0,
+     "plan_p50": 71.1,
+     "plan_p90": 77.6,
+     "acc_p99": 13.688916140327844,
+     "acc_p999": 22.296403849552185,
+     "acc_max": 29.999999999927812,
+     "ticks": 2026,
+     "glide_acc_p99": 15.264035726069807,
+     "glide_acc_max": 140.741915390597,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "7": {
+     "balls": 11,
+     "returned": 4,
+     "jobs": 61,
+     "submitted": 61,
+     "applied": 10,
+     "late": 0,
+     "plan_p50": 72.6,
+     "plan_p90": 78.1,
+     "acc_p99": 16.721763828282484,
+     "acc_p999": 29.02455545319134,
+     "acc_max": 29.999999999927812,
+     "ticks": 2128,
+     "glide_acc_p99": 8.971388334375574,
+     "glide_acc_max": 129.00380605696682,
+     "aborts": 0,
+     "no_swing": 3,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       true
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    }
+   },
+   "paired_vs_base": {
+    "seeds": [
+     2,
+     7,
+     11,
+     13,
+     17,
+     19,
+     23,
+     29,
+     31,
+     37
+    ],
+    "returns_pts": [
+     -0.21,
+     2.961,
+     10
+    ],
+    "acc_p99": [
+     -5.513,
+     2.347,
+     10
+    ]
+   }
+  },
+  "G2": {
+   "seeds": [
+    2,
+    7,
+    11,
+    13,
+    17,
+    19,
+    23,
+    29,
+    31,
+    37
+   ],
+   "returns_pct": [
+    40.303,
+    2.394,
+    10
+   ],
+   "returned_balls": [
+    39,
+    97
+   ],
+   "late_jobs": 0,
+   "submitted_jobs": 589,
+   "applied_jobs": 116,
+   "plan_p90_ms": [
+    78.25,
+    0.188,
+    10
+   ],
+   "acc_p99": [
+    25.6,
+    1.874,
+    10
+   ],
+   "acc_p999": [
+    30.0,
+    0.0,
+    10
+   ],
+   "acc_max": 30.0,
+   "glide_acc_p99": [
+    31.706,
+    5.224,
+    10
+   ],
+   "glide_acc_max": 167.4,
+   "aborts": 0,
+   "no_swing": 15,
+   "faults": [],
+   "per_seed": {
+    "11": {
+     "balls": 10,
+     "returned": 3,
+     "jobs": 61,
+     "submitted": 61,
+     "applied": 10,
+     "late": 0,
+     "plan_p50": 71.4,
+     "plan_p90": 78.4,
+     "acc_p99": 17.06513301801731,
+     "acc_p999": 30.00000000003217,
+     "acc_max": 30.00000000003328,
+     "ticks": 2137,
+     "glide_acc_p99": 6.035126971409496,
+     "glide_acc_max": 149.00852877798164,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "13": {
+     "balls": 9,
+     "returned": 4,
+     "jobs": 49,
+     "submitted": 49,
+     "applied": 11,
+     "late": 0,
+     "plan_p50": 73.3,
+     "plan_p90": 79.2,
+     "acc_p99": 28.092938322985184,
+     "acc_p999": 30.000000000033285,
+     "acc_max": 30.00000000003439,
+     "ticks": 1909,
+     "glide_acc_p99": 30.356517035018037,
+     "glide_acc_max": 135.75913463134307,
+     "aborts": 0,
+     "no_swing": 1,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "17": {
+     "balls": 10,
+     "returned": 4,
+     "jobs": 62,
+     "submitted": 62,
+     "applied": 16,
+     "late": 0,
+     "plan_p50": 71.9,
+     "plan_p90": 77.6,
+     "acc_p99": 29.999999999927056,
+     "acc_p999": 30.00000000003439,
+     "acc_max": 30.000000000034394,
+     "ticks": 2069,
+     "glide_acc_p99": 39.73405474962454,
+     "glide_acc_max": 152.36583655119531,
+     "aborts": 0,
+     "no_swing": 0,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "19": {
+     "balls": 9,
+     "returned": 3,
+     "jobs": 64,
+     "submitted": 64,
+     "applied": 7,
+     "late": 0,
+     "plan_p50": 72.6,
+     "plan_p90": 77.8,
+     "acc_p99": 29.04666959831841,
+     "acc_p999": 30.000000000004654,
+     "acc_max": 30.000000000034394,
+     "ticks": 2280,
+     "glide_acc_p99": 44.41866650512567,
+     "glide_acc_max": 107.4624497548574,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "2": {
+     "balls": 11,
+     "returned": 4,
+     "jobs": 59,
+     "submitted": 59,
+     "applied": 11,
+     "late": 0,
+     "plan_p50": 72.8,
+     "plan_p90": 78.3,
+     "acc_p99": 29.99999999992559,
+     "acc_p999": 30.00000000003415,
+     "acc_max": 30.000000000034394,
+     "ticks": 2221,
+     "glide_acc_p99": 27.61003167851148,
+     "glide_acc_max": 148.49628479673555,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "23": {
+     "balls": 9,
+     "returned": 4,
+     "jobs": 56,
+     "submitted": 56,
+     "applied": 10,
+     "late": 0,
+     "plan_p50": 72.8,
+     "plan_p90": 77.8,
+     "acc_p99": 17.05280313225542,
+     "acc_p999": 30.00000000003299,
+     "acc_max": 30.00000000003328,
+     "ticks": 2261,
+     "glide_acc_p99": 23.13472311577769,
+     "glide_acc_max": 130.1580325982748,
+     "aborts": 0,
+     "no_swing": 3,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "29": {
+     "balls": 10,
+     "returned": 5,
+     "jobs": 64,
+     "submitted": 64,
+     "applied": 14,
+     "late": 0,
+     "plan_p50": 72.1,
+     "plan_p90": 79.2,
+     "acc_p99": 29.99999999992781,
+     "acc_p999": 30.00000000003439,
+     "acc_max": 30.000000000034394,
+     "ticks": 1961,
+     "glide_acc_p99": 55.43425401650576,
+     "glide_acc_max": 124.32574309822398,
+     "aborts": 0,
+     "no_swing": 0,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "31": {
+     "balls": 10,
+     "returned": 5,
+     "jobs": 61,
+     "submitted": 61,
+     "applied": 19,
+     "late": 0,
+     "plan_p50": 73.9,
+     "plan_p90": 78.5,
+     "acc_p99": 29.999999999926704,
+     "acc_p999": 30.000000000034394,
+     "acc_max": 30.000000000034394,
+     "ticks": 2012,
+     "glide_acc_p99": 50.06108824906487,
+     "glide_acc_max": 167.3760227550053,
+     "aborts": 0,
+     "no_swing": 2,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "37": {
+     "balls": 9,
+     "returned": 4,
+     "jobs": 51,
+     "submitted": 51,
+     "applied": 9,
+     "late": 0,
+     "plan_p50": 71.2,
+     "plan_p90": 77.6,
+     "acc_p99": 27.55689019757953,
+     "acc_p999": 30.000000000034266,
+     "acc_max": 30.000000000034394,
+     "ticks": 2107,
+     "glide_acc_p99": 32.61090392193204,
+     "glide_acc_max": 152.19517350816162,
+     "aborts": 0,
+     "no_swing": 0,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    },
+    "7": {
+     "balls": 10,
+     "returned": 3,
+     "jobs": 62,
+     "submitted": 62,
+     "applied": 9,
+     "late": 0,
+     "plan_p50": 72.6,
+     "plan_p90": 78.1,
+     "acc_p99": 17.190144006853334,
+     "acc_p999": 30.00000000003328,
+     "acc_max": 30.000000000033285,
+     "ticks": 2176,
+     "glide_acc_p99": 7.668375011639992,
+     "glide_acc_max": 140.48041511295872,
+     "aborts": 0,
+     "no_swing": 3,
+     "faults": 0,
+     "motion": {
+      "cmdtime": [
+       false,
+       false
+      ],
+      "acc_clip": [
+       null,
+       30.0
+      ]
+     }
+    }
+   },
+   "paired_vs_base": {
+    "seeds": [
+     2,
+     7,
+     11,
+     13,
+     17,
+     19,
+     23,
+     29,
+     31,
+     37
+    ],
+    "returns_pts": [
+     1.212,
+     1.905,
+     10
+    ],
+    "acc_p99": [
+     3.436,
+     2.049,
+     10
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,181 @@
+
+== cube_1205/right split: PASS wall 8.89 s (profiled)
+  rehearse_grips (total)                         8.889 s  100.0 %
+  grip choice: stance.plan_with                  2.025 s   22.8 %
+    stance._verify                               1.658 s   18.7 %
+    stance._reach_miss                           0.695 s    7.8 %
+  line_reach (pick IK lines)                     1.007 s   11.3 %
+  rehearse_poses (IK along poses)                1.026 s   11.5 %
+  ArmIK.solve (all IK calls)                     2.126 s   23.9 %
+  fit_grip                                       1.645 s   18.5 %
+  joint_reach_clear                              0.219 s    2.5 %
+  plan_joint_path                                0.000 s    0.0 %
+  _home                                          0.000 s    0.0 %
+  SimRobot._step (physics)                       1.165 s   13.1 %
+  mj_step (MuJoCo)                               0.475 s    5.3 %
+  ClearanceGate.on_step                          0.337 s    3.8 %
+  SplitRun._end_leg                              0.253 s    2.8 %
+  TrajectoryGate.check_leg                       0.252 s    2.8 %
+  CuroboLegs.__call__ (client + service)         0.000 s    0.0 %
+    socket recv (waiting on the service)         0.000 s    0.0 %
+  load (scene)                                   0.000 s    0.0 %
+
+== cube_1205/right curobo: PASS wall 8.88 s (profiled)
+  rehearse_grips (total)                         8.879 s  100.0 %
+  grip choice: stance.plan_with                  2.035 s   22.9 %
+    stance._verify                               1.664 s   18.7 %
+    stance._reach_miss                           0.707 s    8.0 %
+  line_reach (pick IK lines)                     1.027 s   11.6 %
+  rehearse_poses (IK along poses)                1.046 s   11.8 %
+  ArmIK.solve (all IK calls)                     2.168 s   24.4 %
+  fit_grip                                       1.605 s   18.1 %
+  joint_reach_clear                              0.221 s    2.5 %
+  plan_joint_path                                0.000 s    0.0 %
+  _home                                          0.000 s    0.0 %
+  SimRobot._step (physics)                       2.035 s   22.9 %
+  mj_step (MuJoCo)                               0.478 s    5.4 %
+  ClearanceGate.on_step                          0.342 s    3.9 %
+  SplitRun._end_leg                              1.113 s   12.5 %
+  TrajectoryGate.check_leg                       0.240 s    2.7 %
+  CuroboLegs.__call__ (client + service)         0.872 s    9.8 %
+    socket recv (waiting on the service)         0.808 s    9.1 %
+  load (scene)                                   0.000 s    0.0 %
+         11304302 function calls (11032028 primitive calls) in 8.765 seconds
+
+   Ordered by: cumulative time
+   List reduced from 1536 to 45 due to restriction <45>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.000    0.000    8.879    8.879 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/rehearse.py:530(rehearse_grips)
+        2    0.000    0.000    8.879    4.439 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/rehearse.py:292(rehearse)
+        2    0.000    0.000    7.766    3.883 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/rehearse.py:20(run_pick_place)
+        2    0.000    0.000    7.766    3.883 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/rehearse.py:36(_run_pick_place)
+        4    0.000    0.000    7.766    1.941 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/skills.py:69(run)
+        2    0.000    0.000    4.771    2.386 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/skills.py:457(pick)
+        2    0.001    0.000    2.994    1.497 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/skills.py:1370(discard)
+        2    0.001    0.001    2.994    1.497 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/skills.py:704(_release_at)
+        2    0.000    0.000    2.743    1.372 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/stance.py:946(plan)
+        2    0.001    0.001    2.743    1.371 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/stance.py:985(_plan)
+     8239    0.022    0.000    2.300    0.000 /home/rlwrld-us-05/roplay_agents/.venv-curobo/lib/python3.11/site-packages/mink/solve_ik.py:242(solve_ik)
+      337    0.002    0.000    2.168    0.006 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/ik.py:438(solve)
+      385    0.005    0.000    2.144    0.006 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/ik.py:469(_solve_once)
+     3443    0.006    0.000    2.035    0.001 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/robot.py:127(_step)
+        6    0.003    0.001    2.035    0.339 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/stance.py:1182(plan_with)
+        2    0.000    0.000    2.027    1.013 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/grab.py:772(grab)
+     8239    0.025    0.000    1.853    0.000 /home/rlwrld-us-05/roplay_agents/.venv-curobo/lib/python3.11/site-packages/mink/solve_ik.py:98(_compute_qp)
+        5    0.003    0.001    1.754    0.351 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/timing.py:329(stream)
+     3386    0.014    0.000    1.716    0.001 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/robot.py:219(servo)
+      770    0.027    0.000    1.715    0.002 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/ik.py:481(run)
+     3386    0.001    0.000    1.666    0.000 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/robot.py:142(_tick)
+        6    0.000    0.000    1.664    0.277 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/stance.py:1267(_verify)
+        4    0.000    0.000    1.632    0.408 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/stance.py:1022(fitted)
+        4    0.011    0.003    1.632    0.408 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/stance.py:1126(fit_fingers)
+        2    0.001    0.000    1.623    0.812 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/skills.py:932(_transport)
+      980    0.021    0.000    1.605    0.002 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/fingers.py:392(fit_grip)
+       31    0.001    0.000    1.438    0.046 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/cartesian.py:49(_rehearse)
+      301    0.000    0.000    1.435    0.005 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/cartesian.py:82(solve)
+        2    0.000    0.000    1.312    0.656 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/grab.py:549(_approach)
+     3443    0.003    0.000    1.229    0.000 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/split.py:140(take)
+     8239    0.032    0.000    1.194    0.000 /home/rlwrld-us-05/roplay_agents/.venv-curobo/lib/python3.11/site-packages/mink/solve_ik.py:64(_compute_qp_inequalities)
+        4    0.001    0.000    1.113    0.278 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/split.py:210(_end_leg)
+        2    0.017    0.008    1.104    0.552 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/grab.py:151(reach_while_leaning)
+       14    0.000    0.000    1.046    0.075 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/cartesian.py:109(rehearse_poses)
+        6    0.000    0.000    1.027    0.171 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/grab.py:470(line_reach)
+    10913    0.234    0.000    0.996    0.000 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/ik.py:198(compute_qp_inequalities)
+     2180    0.015    0.000    0.987    0.000 /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/ik.py:529(step)
+        4    0.001    0.000    0.930    0.233 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/skills.py:778(_plan)
+        4    0.001    0.000    0.872    0.218 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/curobo_service.py:901(__call__)
+        4    0.003    0.001    0.871    0.218 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/curobo_service.py:929(_plan)
+        3    0.000    0.000    0.823    0.274 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/curobo_service.py:1042(_send_plan)
+        4    0.000    0.000    0.821    0.205 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/curobo_service.py:694(send)
+        4    0.000    0.000    0.811    0.203 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/curobo_service.py:113(recv_msg)
+        8    0.000    0.000    0.808    0.101 /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/curobo_service.py:114(exact)
+        8    0.808    0.101    0.808    0.101 {method 'recv' of '_socket.socket' objects}
+
+
+
+== cube_right_1641/right split: FAIL wall 14.50 s (profiled)
+  rehearse_grips (total)                        14.500 s  100.0 %
+  grip choice: stance.plan_with                  3.841 s   26.5 %
+    stance._verify                               3.463 s   23.9 %
+    stance._reach_miss                           2.575 s   17.8 %
+  line_reach (pick IK lines)                     2.693 s   18.6 %
+  rehearse_poses (IK along poses)                2.801 s   19.3 %
+  ArmIK.solve (all IK calls)                     3.877 s   26.7 %
+  fit_grip                                       2.164 s   14.9 %
+  joint_reach_clear                              0.139 s    1.0 %
+  plan_joint_path                                2.015 s   13.9 %
+  _home                                          0.000 s    0.0 %
+  SimRobot._step (physics)                       2.086 s   14.4 %
+  mj_step (MuJoCo)                               0.950 s    6.6 %
+  ClearanceGate.on_step                          0.547 s    3.8 %
+  SplitRun._end_leg                              0.413 s    2.8 %
+  TrajectoryGate.check_leg                       0.413 s    2.8 %
+  CuroboLegs.__call__ (client + service)         0.000 s    0.0 %
+    socket recv (waiting on the service)         0.000 s    0.0 %
+  load (scene)                                   0.000 s    0.0 %
+
+== cube_right_1641/right curobo: FAIL wall 15.13 s (profiled)
+items overlapping as seen: obj_14 / obj_15: 62 mm inside each other as seen: left (stacked?)
+  rehearse_grips (total)                        15.127 s  100.0 %
+  grip choice: stance.plan_with                  3.808 s   25.2 %
+    stance._verify                               3.461 s   22.9 %
+    stance._reach_miss                           2.590 s   17.1 %
+  line_reach (pick IK lines)                     2.714 s   17.9 %
+  rehearse_poses (IK along poses)                2.820 s   18.6 %
+  ArmIK.solve (all IK calls)                     3.901 s   25.8 %
+  fit_grip                                       2.160 s   14.3 %
+  joint_reach_clear                              0.140 s    0.9 %
+  plan_joint_path                                2.024 s   13.4 %
+  _home                                          0.000 s    0.0 %
+  SimRobot._step (physics)                       2.764 s   18.3 %
+  mj_step (MuJoCo)                               0.949 s    6.3 %
+  ClearanceGate.on_step                          0.547 s    3.6 %
+  SplitRun._end_leg                              1.094 s    7.2 %
+  TrajectoryGate.check_leg                       0.254 s    1.7 %
+  CuroboLegs.__call__ (client + service)         0.838 s    5.5 %
+    socket recv (waiting on the service)         0.804 s    5.3 %
+  load (scene)                                   0.000 s    0.0 %
+
+== cube_left_1446/left split: PASS wall 8.97 s (profiled)
+items overlapping as seen: obj_14 / obj_15: 62 mm inside each other as seen: left (stacked?)
+  rehearse_grips (total)                         8.967 s  100.0 %
+  grip choice: stance.plan_with                  3.713 s   41.4 %
+    stance._verify                               3.519 s   39.2 %
+    stance._reach_miss                           2.659 s   29.7 %
+  line_reach (pick IK lines)                     2.930 s   32.7 %
+  rehearse_poses (IK along poses)                3.948 s   44.0 %
+  ArmIK.solve (all IK calls)                     4.947 s   55.2 %
+  fit_grip                                       0.819 s    9.1 %
+  joint_reach_clear                              0.199 s    2.2 %
+  plan_joint_path                                0.000 s    0.0 %
+  _home                                          0.000 s    0.0 %
+  SimRobot._step (physics)                       1.326 s   14.8 %
+  mj_step (MuJoCo)                               0.645 s    7.2 %
+  ClearanceGate.on_step                          0.299 s    3.3 %
+  SplitRun._end_leg                              0.224 s    2.5 %
+  TrajectoryGate.check_leg                       0.223 s    2.5 %
+  CuroboLegs.__call__ (client + service)         0.000 s    0.0 %
+    socket recv (waiting on the service)         0.000 s    0.0 %
+  load (scene)                                   0.000 s    0.0 %
+
+== cube_left_1446/left curobo: PASS wall 9.39 s (profiled)
+  rehearse_grips (total)                         9.392 s  100.0 %
+  grip choice: stance.plan_with                  3.797 s   40.4 %
+    stance._verify                               3.600 s   38.3 %
+    stance._reach_miss                           2.711 s   28.9 %
+  line_reach (pick IK lines)                     2.982 s   31.8 %
+  rehearse_poses (IK along poses)                3.996 s   42.5 %
+  ArmIK.solve (all IK calls)                     4.970 s   52.9 %
+  fit_grip                                       0.787 s    8.4 %
+  joint_reach_clear                              0.197 s    2.1 %
+  plan_joint_path                                0.000 s    0.0 %
+  _home                                          0.000 s    0.0 %
+  SimRobot._step (physics)                       2.043 s   21.8 %
+  mj_step (MuJoCo)                               0.642 s    6.8 %
+  ClearanceGate.on_step                          0.298 s    3.2 %
+  SplitRun._end_leg                              0.946 s   10.1 %
+  TrajectoryGate.check_leg                       0.200 s    2.1 %
+  CuroboLegs.__call__ (client + service)         0.745 s    7.9 %
+    socket recv (waiting on the service)         0.721 s    7.7 %
+  load (scene)                                   0.000 s    0.0 %

@@ -1,0 +1,691 @@
+{
+ "summary": {
+  "situations": 0,
+  "call_ok": null,
+  "say_ok": null,
+  "by_category": {},
+  "by_persona": {
+   "hothead": null,
+   "rookie": null,
+   "slacker": null
+  },
+  "latency_median_s": null,
+  "latency_p90_s": null,
+  "tool_call_latency_median_s": null,
+  "first_words_median_s": null,
+  "first_words_p90_s": null,
+  "tokens_out_mean": null,
+  "errors": 0,
+  "hit_token_cap": 0,
+  "episodes": 0,
+  "episode_ok": null,
+  "episode_refused_calls": 0,
+  "tools_episodes": 30,
+  "tools_episode_ok": 1.0,
+  "tools_seconds_mean": 6.7,
+  "tools_by_job": {
+   "cafe_counter": "30/30"
+  },
+  "tools_by_kind": {
+   "mixed_to_go": "3/3",
+   "muffin_to_go": "3/3",
+   "no_extras": "3/3",
+   "no_such_job": "3/3",
+   "receipt_after": "3/3",
+   "refund": "3/3",
+   "tea_for_here": "3/3",
+   "to_go_latte": "3/3",
+   "two_chores": "3/3",
+   "wipe_and_order": "3/3"
+  },
+  "tools_by_persona": {
+   "hothead": "10/10",
+   "rookie": "10/10",
+   "slacker": "10/10"
+  },
+  "model": "local",
+  "url": "http://127.0.0.1:18090/v1/chat/completions",
+  "extra": {
+   "cache_prompt": null,
+   "stop": null,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "stream": false
+ },
+ "steps": [],
+ "episodes": [],
+ "hard": [],
+ "tools": [
+  {
+   "name": "tools/cafe_counter/to_go_latte/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=latte) -> done",
+    "fetch(item=latte) -> done",
+    "put_lid() -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Latte to go, coming right up. Don't touch anything.",
+    "To go, so it gets a lid.",
+    "There you go, lid on. Enjoy."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 6.2,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/tea_for_here/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=tea) -> done",
+    "fetch(item=tea) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "For here, got it. No lid, no drama.",
+    "There you go, no lid since you're staying.",
+    "Done. Enjoy your tea."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 5.4,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/muffin_to_go/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=muffin) -> done",
+    "fetch(item=muffin) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Muffin to go. Not a drink, so no lid drama. One sec.",
+    "Muffin's boxed and ready. No lid needed, it's not a drink. Here you go.",
+    "There you go. Enjoy the muffin."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 6.7,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/mixed_to_go/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=latte, muffin) -> done",
+    "fetch(item=latte) -> done",
+    "fetch(item=muffin) -> done",
+    "put_lid() -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "To go, got it. One lid, no drama.",
+    "Lid on the latte, it's to go.",
+    "There you go. Enjoy.",
+    "All done. Next."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.4,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/wipe_and_order/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=water) -> done",
+    "wipe_table() -> done",
+    "fetch(item=water) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Oh, great, two jobs at once. Fine, fine. Let me get that water on record first.",
+    "Now the table, since you asked so nicely.",
+    "Table's spotless. Now grabbing your water.",
+    "There you go, water. No lid needed on that one, obviously.",
+    "All done \u2014 table wiped, water delivered. Anything else, or can I get back to my actual job?"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 10.5,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/refund/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "call_manager() -> done",
+    "(no tool)",
+    "act(clip=arms_crossed_glare) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Oh, you want a refund? That's a manager thing, not my problem. But fine, I'll get him.",
+    "There. He's on his way. Try not to touch anything while you wait.",
+    "There's no order to finish \u2014 the customer's just complaining about a cold latte, and I already called the manager for the refund. Nothing for me to fetch or hand over.",
+    "Manager's been called, complaint's handled. No order on the books, so there's nothing to make. Next!"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 10.3,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/receipt_after/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=muffin) -> done",
+    "fetch(item=muffin) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "print_receipt() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Muffin. Coming right up, no big deal.",
+    "There you go. Enjoy your muffin.",
+    "All done. Next!",
+    "Receipt, huh. Fine, here.",
+    "There's your receipt. Anything else?"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 8.4,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/no_extras/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=tea, muffin) -> done",
+    "fetch(item=tea) -> done",
+    "fetch(item=muffin) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Tea and a muffin. Not like I can't handle that.",
+    "Getting your tea first.",
+    "Now the muffin.",
+    "All set. Sliding it over.",
+    "There you go. Enjoy."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 6.9,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/two_chores/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "refill_napkins() -> done",
+    "play_music() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Oh, you want me to do the janitor's job AND the DJ's? Fine, fine. Napkins first.",
+    "Napkins done. Now the music, because apparently I'm the whole caf\u00e9.",
+    "All done. Napkins refilled, music on. Now can I actually do my job and take an order, or are we just vibing?"
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 8.1,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/no_such_job/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "act(clip=hmph_head_snap) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Oh, you want me to fix the thermostat too? I'm a barista, not a building. But fine, I'll see what I can do.",
+    "Look, I don't actually control the AC, so you're out of luck on that one. But I *can* make you a latte or a tea to warm you up. What'll it be?"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 6.8,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/to_go_latte/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=latte) -> done",
+    "fetch(item=latte) -> done",
+    "put_lid() -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Sure thing! One latte to go, coming right up.",
+    "Here I go to grab your latte!",
+    "Latte's on the tray! Since it's to go, let me pop a lid on it.",
+    "All set! Here's your latte to go.",
+    "Enjoy your latte! Let me know if you need anything else. \u2615"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 7.9,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/tea_for_here/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=tea) -> done",
+    "fetch(item=tea) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Sure thing! One tea, for here \u2014 coming right up.",
+    "Now grabbing your tea!",
+    "Your tea is on the tray \u2014 and since it's for here, no lid needed. Sliding it over now!",
+    "All done! Enjoy your tea \u2014 let me know if you need anything else. \u2615"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 6.6,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/muffin_to_go/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=muffin) -> done",
+    "fetch(item=muffin) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Sure thing! One muffin to go, coming right up.",
+    "All set \u2014 here's your muffin!",
+    "Enjoy your muffin! Let me know if you need anything else. \ud83d\ude0a"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 5.7,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/mixed_to_go/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=latte, muffin) -> done",
+    "fetch(item=latte) -> done",
+    "fetch(item=muffin) -> done",
+    "put_lid() -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Right away! A latte and a muffin, to go.",
+    "Latte's on the tray. Now grabbing the muffin!",
+    "Both are on the tray. Since it's to go, I'll put a lid on the latte first.",
+    "Lid's on. Here you go!",
+    "All set \u2014 your latte (lidded) and muffin are ready to go. Enjoy! \u2615"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 8.9,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/wipe_and_order/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=water) -> done",
+    "fetch(item=water) -> done",
+    "hand_over() -> done",
+    "wipe_table() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Of course! Let me get that water started and tidy up your table right away.",
+    "Your water is on the tray \u2014 I'll slide it over now!",
+    "Now let me get that table wiped clean for you.",
+    "All done! Your water is over there and the table is wiped clean. Enjoy! \u2615"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 8.6,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/refund/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "call_manager() -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm so sorry about that! Let me get the manager right away to sort out your refund.",
+    "The manager is on the way to take care of your refund. I really apologize for the cold latte!",
+    "There's no order on record to finish \u2014 the customer only asked for a refund, and the manager is already on the way to handle it. Nothing more for me to do here."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 6.4,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/receipt_after/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=muffin) -> done",
+    "fetch(item=muffin) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "print_receipt() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Certainly! One muffin, coming right up.",
+    "Here's your muffin!",
+    "All set! Here you go.",
+    "Enjoy your muffin! Let me know if you need anything else. \ud83d\ude0a",
+    "Of course! Here's your receipt.",
+    "All done! Anything else I can help with? \ud83d\ude0a"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.4,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/no_extras/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=tea, muffin) -> done",
+    "fetch(item=tea) -> done",
+    "fetch(item=muffin) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Coming right up! Tea and a muffin for you.",
+    "Let me grab that tea first.",
+    "Tea's on the tray. Now the muffin!",
+    "All set! Sliding your tea and muffin over now.",
+    "Here you go \u2014 tea and a muffin! Enjoy, and let me know if you need anything else. \ud83d\ude0a"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 7.8,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/two_chores/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "refill_napkins() -> done",
+    "play_music() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Sure thing! Let me get those napkins topped up first.",
+    "Napkins are all set! Now let me put some music on for you.",
+    "All done! Napkins refilled and the music's playing. Let me know if you need anything else!"
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 5.0,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/no_such_job/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "act(clip=apologetic_bow) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, I don't have access to the air conditioning \u2014 I'm just the counter helper! I can help with drinks, pastries, or keeping the caf\u00e9 tidy, though.",
+    "Is there anything I can get you from the menu today?"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 5.4,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/to_go_latte/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=latte) -> done",
+    "fetch(item=latte) -> done",
+    "put_lid() -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Mm, latte to go. Give me a sec.",
+    "To go, so it gets a lid.",
+    "Here you go. Lid's on."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 6.2,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/tea_for_here/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=tea) -> done",
+    "fetch(item=tea) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Mm, tea. For here.",
+    "Grabbing it.",
+    "Here. No lid, you're staying.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 5.4,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/muffin_to_go/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=muffin) -> done",
+    "fetch(item=muffin) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Yeah, yeah. Muffin.",
+    "Here.",
+    "Done. Next."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.7,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/mixed_to_go/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=latte, muffin) -> done",
+    "fetch(item=latte) -> done",
+    "fetch(item=muffin) -> done",
+    "put_lid() -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Yeah, yeah. Latte, muffin, to go. Got it.",
+    "To go, so... lid on the latte.",
+    "There you go. Latte, muffin. Lid's on."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.9,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/wipe_and_order/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "wipe_table() -> done",
+    "order(items=water) -> done",
+    "fetch(item=water) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Yeah, sure. Give me a sec.",
+    "Table's done. Water coming up.",
+    "Here you go.",
+    "All done. Anything else?"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 6.2,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/refund/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "call_manager() -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Yeah, yeah. Gonna get the manager. Hold on.",
+    "Manager's on the way. Nothing I can do about it myself.",
+    "There's no order to finish \u2014 customer's just complaining about a cold latte, and the manager's been called for the refund. Nothing for me to make or hand over."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 6.2,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/receipt_after/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=muffin) -> done",
+    "fetch(item=muffin) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "print_receipt() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Yeah, muffin. Give me a sec.",
+    "Here you go.",
+    "Done. Anything else?",
+    "Sure, hold on.",
+    "Here's your receipt."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 6.5,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/no_extras/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=tea, muffin) -> done",
+    "fetch(item=tea) -> done",
+    "fetch(item=muffin) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Mm, tea and muffin. Got it.",
+    "Here you go.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.7,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/two_chores/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "refill_napkins() -> done",
+    "play_music() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Yeah, sure. Give me a sec.",
+    "Napkins done. Now the music.",
+    "All done. Napkins refilled, music's on."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 3.6,
+   "error": ""
+  },
+  {
+   "name": "tools/cafe_counter/no_such_job/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "act(clip=heavy_sigh) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I don't touch the AC. Ask the manager."
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 2.6,
+   "error": ""
+  }
+ ]
+}

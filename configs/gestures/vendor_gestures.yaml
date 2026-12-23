@@ -1,0 +1,77 @@
+# The robot maker's own gestures: AgiBot's G2 factory gesture files on our robot's Thor
+# (~/app/conf/task_manager/guangtie/: waveOneHand, bow_v1, nod, thinking, idle_*, gt_* ...), read by
+# roplay/factory/gesture/vendor.py. They are AgiBot's material: copied (read-only on the Thor) to `local_dir` on the
+# Mac, never into the repo. Every number here says where it comes from.
+
+thor_dir: ~/app/conf/task_manager/guangtie          # where the robot keeps them (guangtie.xml, guangtie_interact.json)
+local_dir: ~/roplay_data/gestures/vendor_src/guangtie
+licence: "AgiBot G2 factory content on our robot; internal use, not for redistribution"
+# How the robot plays them: MotionControl `replay` at speed_scale 1.0 (guangtie_interact.json le_/ri_speed_scale 1.0,
+# guangtie.xml), i.e. each row at the file's own dt. A file's own timing is the timing we import.
+vendor_speed_scale: 1.0
+
+# File format (read 12-12 from all 57 trajectory files): line 1 "<robot type> <dt s>", e.g. "G2_t2_crsB 0.01"
+# (100 Hz; some files write 0.009999999999999995). Every other line: a leading token, then joint positions (rad).
+robot_types: [G2_t2_crsB]
+dt_tol_s: 1.0e-9          # a file's dt must be one of the robot's servo periods within this (float rounding only)
+
+# The column blocks, in file order. A block named by a profile group or arm maps to its joints in the profile's
+# order; checked 12-12 against our ranges on every file (body 0.72 / -0.54 / -0.22 sit inside idx01-03; the arms
+# mirror each other; nod moves only the head's third column, idle_* the yaw): see docs/research/vendor_envelope_1212.md.
+# `drop`: read and left out -- the two 10-slot blocks are the vendor's dexterous-hand slots (zeros in 51 files;
+# a fixed -0.3 / 0.9 / -0.2 and 0/1 flags in thinking, handShake, fistAndRaise). Our robot has OmniPicker grippers.
+blocks:
+  body: {group: body}
+  head: {group: head}
+  arm_l: {arm: left}
+  hand_l: {drop: 10}
+  arm_r: {arm: right}
+  hand_r: {drop: 10}
+
+# The leading token of a row says which blocks the row carries (seen on every row of every file, one token per file):
+# 959 -> all 42 columns (49 files), 575 -> 22 (idle_v2-v5, *_v3 / *_v4 throughExit), 899 -> 23 (nod), 515 -> 3
+# (idle_v1, idle_doze_v1). Read as a bit mask it is consistent (head = bits 0, 1, 9; body + arms = bits 2-5;
+# the hands = bits 7, 8), but the bit meanings are not documented: the table is what was verified.
+tokens:
+  959: [body, head, arm_l, hand_l, arm_r, hand_r]
+  575: [body, head, arm_l, arm_r]
+  899: [head, hand_l, hand_r]
+  515: [head]
+
+# A joint moves in a file when its range over the file is more than this (rad): the vendor writes held joints as
+# exact repeats; 1 mrad is far above float noise and far below any gesture.
+moving_rad: 0.001
+
+# The envelope (roplay.factory.gesture.vendor.envelope; the profile's gesture_envelope is its result):
+# - positions smoothed by a centred moving average over `smooth_ticks` rows (50 ms at 100 Hz: the vendor writes
+#   positions at 0.1 mrad steps, and a raw second difference at 100 Hz amplifies that to ~10 rad/s^2 of noise);
+# - speed and acceleration by central differences, the first and last `smooth_ticks` rows left out (the average
+#   is lopsided there);
+# - per file and joint the robust peak: the `percentile` of |v| and of |a| over the file's ticks (drops ~4 ticks
+#   in a 4 s file: a single-tick spike is not what the robot follows);
+# - per part (arm / torso / head) the largest robust peak over every file and joint of that part.
+envelope:
+  smooth_ticks: 5
+  percentile: 99
+
+# The maker's motion-control model files: each joint's planning limits (position, velocity, acceleration,
+# control_delay), the numbers its own planner and servo work to (the servo's acceleration bound is 1.2 x these:
+# mc_hal_app boot log, docs/research/vendor_assets_thor_1212.md). roplay.factory.gesture.vendor.model_limits reads
+# them; the profile's gesture_envelope.joints and safety_rules.command_limits carry the numbers with these paths.
+model:
+  thor_dir: ~/app/bin/motion-control/configuration/robot/G2_t2v2_crs/model
+  local_dir: ~/roplay_data/gestures/vendor_src/mc/model
+  files: {arm: [left_arm.yaml, right_arm.yaml], torso: [waist.yaml], head: [head_yaw.yaml, head_roll.yaml, head_pitch.yaml]}
+
+# Imported as library entries (roplay.factory.gesture.vendor import: name -> file). Others if they pass the gate.
+import:
+  - waveOneHand
+  - waveTwoHand
+  - bow_v1
+  - bow_v2
+  - nod
+  - thinking
+  - handRaise
+  - handShake
+  - fistAndRaise
+  - idle_v1          # the head looking around (3-column file): the vendor's counterpart of our look_around_head

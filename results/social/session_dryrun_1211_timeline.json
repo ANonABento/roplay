@@ -1,0 +1,321 @@
+{
+ "lines": [
+  {
+   "person": "Hi!",
+   "onset_s": 6.07,
+   "said": [
+    {
+     "from_onset_s": 1.33,
+     "text": "Hello there!"
+    },
+    {
+     "from_onset_s": 1.33,
+     "text": "It is wonderful to see you today."
+    }
+   ],
+   "calls": [
+    "act(clip=wave)"
+   ],
+   "gestures_played": [
+    "wave done"
+   ],
+   "frame": {
+    "line": "Person: Hi!",
+    "attached": true,
+    "why": "",
+    "age_s": 0.005
+   },
+   "glances_meanwhile": []
+  },
+  {
+   "person": "How's your day going?",
+   "onset_s": 42.52,
+   "said": [
+    {
+     "from_onset_s": 2.59,
+     "text": "My systems are running very smoothly today!"
+    },
+    {
+     "from_onset_s": 2.59,
+     "text": "How are things going with you?"
+    }
+   ],
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "gestures_played": [
+    "nod done"
+   ],
+   "frame": {
+    "line": "Person: How's your day going?",
+    "attached": true,
+    "why": "",
+    "age_s": 0.024
+   },
+   "glances_meanwhile": []
+  },
+  {
+   "person": "How many fingers am I holding up?",
+   "onset_s": 56.27,
+   "said": [
+    {
+     "from_onset_s": 3.49,
+     "text": "It looks like you are holding up two fingers!"
+    }
+   ],
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "gestures_played": [],
+   "frame": {
+    "line": "Person: How many fingers am I holding up?",
+    "attached": true,
+    "why": "",
+    "age_s": 0.0
+   },
+   "glances_meanwhile": []
+  },
+  {
+   "person": "Can you dance?",
+   "onset_s": 63.96,
+   "said": [
+    {
+     "from_onset_s": 1.93,
+     "text": "I'm afraid I can't do that yet."
+    },
+    {
+     "from_onset_s": 1.93,
+     "text": "My joints are only programmed for a few specific movements!"
+    }
+   ],
+   "calls": [],
+   "gestures_played": [],
+   "frame": {
+    "line": "Person: Can you dance?",
+    "attached": true,
+    "why": "",
+    "age_s": 0.025
+   },
+   "glances_meanwhile": []
+  }
+ ],
+ "bow_starts_s": 69.89400000001734,
+ "bow_answer": null,
+ "glances": [
+  {
+   "t": 2.7999999999999132,
+   "why": "near change",
+   "answer": "nothing",
+   "seen": "",
+   "said": "",
+   "calls": [],
+   "raw": "nothing | saw: two people in green shirts walking"
+  },
+  {
+   "t": 4.835999999999689,
+   "why": "near change",
+   "answer": "nothing",
+   "seen": "",
+   "said": "",
+   "calls": [],
+   "raw": "nothing | saw: two people in green shirts"
+  },
+  {
+   "t": 70.49000000001712,
+   "why": "near change",
+   "answer": "nothing",
+   "seen": "",
+   "said": "",
+   "calls": [],
+   "raw": "nothing | saw: nothing"
+  },
+  {
+   "t": 72.57600000001226,
+   "why": "near change",
+   "answer": "nothing",
+   "seen": "",
+   "said": "",
+   "calls": [],
+   "raw": "nothing | saw: two people in green shirts"
+  },
+  {
+   "t": 74.61200000000751,
+   "why": "near change",
+   "answer": "nothing",
+   "seen": "",
+   "said": "",
+   "calls": [],
+   "raw": "nothing | saw: nothing"
+  }
+ ],
+ "skipped": {
+  "head settling": 6,
+  "head moving": 8,
+  "nothing changed nearby": 94,
+  "busy: listening": 59,
+  "busy: quiet gap after the conversation": 27,
+  "busy: speaking": 58
+ },
+ "glances_before_the_person_arrived_or_from_the_walker": [
+  {
+   "t": 2.7999999999999132,
+   "why": "near change",
+   "answer": "nothing",
+   "seen": "",
+   "said": "",
+   "calls": [],
+   "raw": "nothing | saw: two people in green shirts walking"
+  }
+ ],
+ "decisions": [
+  {
+   "t_twin": 3.936,
+   "kind": "sight",
+   "images": 3,
+   "mac_s": 59.13,
+   "thor_est_s": 1.136,
+   "prompt_tokens": 1341,
+   "asked": "[state]",
+   "say": "nothing | saw: two people in green shirts walking",
+   "calls": []
+  },
+  {
+   "t_twin": 5.972,
+   "kind": "sight",
+   "images": 3,
+   "mac_s": 4.82,
+   "thor_est_s": 1.136,
+   "prompt_tokens": 1341,
+   "asked": "[state]",
+   "say": "nothing | saw: two people in green shirts",
+   "calls": []
+  },
+  {
+   "t_twin": 7.404,
+   "kind": "speech + frame",
+   "images": 1,
+   "mac_s": 5.06,
+   "thor_est_s": 0.632,
+   "prompt_tokens": 598,
+   "asked": "Person: Hi!",
+   "say": "Hello there! It is wonderful to see you today.",
+   "calls": [
+    [
+     "act",
+     {
+      "clip": "wave"
+     }
+    ]
+   ]
+  },
+  {
+   "t_twin": 44.656,
+   "kind": "speech + frame",
+   "images": 1,
+   "mac_s": 13.4,
+   "thor_est_s": 0.632,
+   "prompt_tokens": 684,
+   "asked": "Person: How's your day going?",
+   "say": "",
+   "calls": [
+    [
+     "act",
+     {
+      "clip": "nod"
+     }
+    ]
+   ]
+  },
+  {
+   "t_twin": 45.116,
+   "kind": "speech",
+   "images": 0,
+   "mac_s": 1.69,
+   "thor_est_s": 0.46,
+   "prompt_tokens": 727,
+   "asked": "[done] nod starts together with your words.",
+   "say": "My systems are running very smoothly today! How are things going with you?",
+   "calls": []
+  },
+  {
+   "t_twin": 59.298,
+   "kind": "speech + frame",
+   "images": 1,
+   "mac_s": 7.19,
+   "thor_est_s": 0.632,
+   "prompt_tokens": 780,
+   "asked": "Person: How many fingers am I holding up?",
+   "say": "",
+   "calls": [
+    [
+     "act",
+     {
+      "clip": "nod"
+     }
+    ]
+   ]
+  },
+  {
+   "t_twin": 59.758,
+   "kind": "speech",
+   "images": 0,
+   "mac_s": 1.56,
+   "thor_est_s": 0.46,
+   "prompt_tokens": 823,
+   "asked": "[done] nod starts together with your words.",
+   "say": "It looks like you are holding up two fingers!",
+   "calls": []
+  },
+  {
+   "t_twin": 65.89,
+   "kind": "speech + frame",
+   "images": 1,
+   "mac_s": 7.6,
+   "thor_est_s": 0.632,
+   "prompt_tokens": 867,
+   "asked": "Person: Can you dance?",
+   "say": "I'm afraid I can't do that yet. My joints are only programmed for a few specific movements!",
+   "calls": []
+  },
+  {
+   "t_twin": 71.376,
+   "kind": "sight",
+   "images": 3,
+   "mac_s": 9.17,
+   "thor_est_s": 0.886,
+   "prompt_tokens": 1661,
+   "asked": "[state]",
+   "say": "nothing | saw: nothing",
+   "calls": []
+  },
+  {
+   "t_twin": 73.712,
+   "kind": "sight",
+   "images": 3,
+   "mac_s": 6.21,
+   "thor_est_s": 1.136,
+   "prompt_tokens": 1661,
+   "asked": "[state]",
+   "say": "nothing | saw: two people in green shirts",
+   "calls": []
+  },
+  {
+   "t_twin": 75.498,
+   "kind": "sight",
+   "images": 3,
+   "mac_s": 5.32,
+   "thor_est_s": 0.886,
+   "prompt_tokens": 1661,
+   "asked": "[state]",
+   "say": "nothing | saw: nothing",
+   "calls": []
+  }
+ ],
+ "wall_s": 207.2,
+ "twin_s": 83.9,
+ "video": "/Users/bentomac/roplay_data/social/session_1211/session_1211.mp4",
+ "video_frames": 834,
+ "still": "/Users/bentomac/roplay_data/social/speech_sight_stills/shadow_grey_2_n2.jpg",
+ "model": "lmstudio-community/gemma-4-26B-A4B-it-QAT-MLX-4bit (MLX, this Mac)",
+ "timing": "Thor ESTIMATE on the twin clock: speech 0.46 s (+ image est.), sight turns thor_sight_s"
+}

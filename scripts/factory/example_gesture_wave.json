@@ -1,0 +1,26 @@
+{
+ "task_id": "wave",
+ "request": "Wave hello with the right hand.",
+ "items": [],
+ "success_check": "replayed in the twin through the registry guard: no refusals, no contacts, caps held, back at neutral, the person's motion reproduced",
+ "route": "gesture",
+ "route_reason": "a non-contact body motion: taken from a person's motion and retargeted, nothing to train",
+ "stage_options": {
+  "evidence": {
+   "source": {
+    "kind": "asf_amc",
+    "asf": "~/roplay_data/gestures/cmu/111.asf",
+    "amc": "~/roplay_data/gestures/cmu/111_37.amc",
+    "fps": 120,
+    "label": "CMU subject 111, trial 37, Wave"
+   }
+  },
+  "sim_build": {
+   "worlds": ["open", "table", "tight"]
+  },
+  "register": {
+   "registry": "~/roplay_data/gestures/registry"
+  }
+ },
+ "notes": "Gesture route. A clip you film goes through the same door: \"source\": {\"kind\": \"video\", \"path\": \"~/roplay_data/gestures/clips/my_wave.mp4\", \"licence\": \"own recording\"}. Without stage_options.register.registry the skill is written into configs/skill_manifests."
+}

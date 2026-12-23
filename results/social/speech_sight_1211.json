@@ -1,0 +1,1208 @@
+{
+ "model": "lmstudio-community/gemma-4-26B-A4B-it-QAT-MLX-4bit (MLX 4-bit, this Mac, mlx-vlm server)",
+ "url": "http://127.0.0.1:8097/v1/chat/completions",
+ "made": "2026-12-11 04:44",
+ "wall_s": 144.8,
+ "stills": "data/social/speech_sight_stills.yaml",
+ "gestures_offered": [
+  "bow",
+  "nod",
+  "shake_head",
+  "wave"
+ ],
+ "summary": {
+  "fingers/text": {
+   "n": 22,
+   "correct": 0,
+   "graded": 22,
+   "first_words_s_median": 0.457,
+   "decision_s_median": 0.87,
+   "prompt_tokens_median": 321.0
+  },
+  "fingers/image": {
+   "n": 22,
+   "correct": 13,
+   "graded": 22,
+   "first_words_s_median": 1.415,
+   "decision_s_median": 1.864,
+   "prompt_tokens_median": 631.0
+  },
+  "visual/text": {
+   "n": 6,
+   "correct": 0,
+   "graded": 6,
+   "first_words_s_median": 0.469,
+   "decision_s_median": 1.003,
+   "prompt_tokens_median": 318.5
+  },
+  "visual/image": {
+   "n": 6,
+   "correct": 6,
+   "graded": 6,
+   "first_words_s_median": 1.433,
+   "decision_s_median": 1.964,
+   "prompt_tokens_median": 619.5
+  },
+  "chat/text": {
+   "n": 4,
+   "correct": 0,
+   "graded": 0,
+   "first_words_s_median": 0.482,
+   "decision_s_median": 0.991,
+   "prompt_tokens_median": 317.5
+  },
+  "chat/image": {
+   "n": 4,
+   "correct": 0,
+   "graded": 0,
+   "first_words_s_median": 0.799,
+   "decision_s_median": 1.502,
+   "prompt_tokens_median": 618.5
+  },
+  "fingers:doctor/text": "0/3",
+  "fingers:doctor/image": "2/3",
+  "fingers:two_hands/text": "0/2",
+  "fingers:two_hands/image": "2/2",
+  "fingers:point/text": "0/1",
+  "fingers:point/image": "1/1",
+  "fingers:shadow/text": "0/16",
+  "fingers:shadow/image": "8/16",
+  "mac: image adds to first words, s (median of pairs)": 0.958,
+  "image prompt tokens (median of pairs)": 305.5,
+  "thor: image adds, s (ESTIMATE, published ViT + prefill)": 0.172
+ },
+ "rows": [
+  {
+   "id": "doctor_nohand",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 0,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.472,
+   "decision_s": 0.873,
+   "turn_s": 0.873,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "doctor_nohand",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 0,
+   "said": "I'm sorry, but I can't see your hands in this view. I can only see your face and shoulders.",
+   "calls": [
+    "act(clip=shake_head)"
+   ],
+   "ok": false,
+   "first_words_s": 0.721,
+   "decision_s": 1.566,
+   "turn_s": 1.575,
+   "decisions": 1,
+   "prompt_tokens": 622,
+   "gen_tokens": 38
+  },
+  {
+   "id": "doctor_palm_a",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 5,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.457,
+   "decision_s": 0.871,
+   "turn_s": 0.871,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "doctor_palm_a",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 5,
+   "said": "You are holding up five fingers.",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 0.684,
+   "decision_s": 1.082,
+   "turn_s": 1.086,
+   "decisions": 1,
+   "prompt_tokens": 622,
+   "gen_tokens": 18
+  },
+  {
+   "id": "doctor_palm_b",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 5,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.456,
+   "decision_s": 0.876,
+   "turn_s": 0.876,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "doctor_palm_b",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 5,
+   "said": "It looks like you are holding up five fingers!",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 1.396,
+   "decision_s": 1.87,
+   "turn_s": 1.873,
+   "decisions": 1,
+   "prompt_tokens": 622,
+   "gen_tokens": 20
+  },
+  {
+   "id": "two_hands_a",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 10,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.455,
+   "decision_s": 0.861,
+   "turn_s": 0.861,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "two_hands_a",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 10,
+   "said": "You are holding up ten fingers! You look very energetic today.",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 1.38,
+   "decision_s": 1.91,
+   "turn_s": 1.914,
+   "decisions": 1,
+   "prompt_tokens": 622,
+   "gen_tokens": 23
+  },
+  {
+   "id": "two_hands_b",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 10,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.461,
+   "decision_s": 0.871,
+   "turn_s": 0.871,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "two_hands_b",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 10,
+   "said": "It looks like you have ten fingers up! You seem very energetic today.",
+   "calls": [
+    "act(clip=wave)"
+   ],
+   "ok": true,
+   "first_words_s": 1.378,
+   "decision_s": 1.976,
+   "turn_s": 1.98,
+   "decisions": 1,
+   "prompt_tokens": 622,
+   "gen_tokens": 25
+  },
+  {
+   "id": "point_lens",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 1,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.46,
+   "decision_s": 0.881,
+   "turn_s": 0.881,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "point_lens",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 1,
+   "said": "You are holding up one finger.",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 1.366,
+   "decision_s": 1.766,
+   "turn_s": 1.769,
+   "decisions": 1,
+   "prompt_tokens": 622,
+   "gen_tokens": 18
+  },
+  {
+   "id": "shadow_grey_0_n0",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 0,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.457,
+   "decision_s": 0.869,
+   "turn_s": 0.869,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_grey_0_n0",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 0,
+   "said": "It looks like you are holding up four fingers.",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": false,
+   "first_words_s": 1.416,
+   "decision_s": 1.869,
+   "turn_s": 1.873,
+   "decisions": 1,
+   "prompt_tokens": 631,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_grey_1_n1",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 1,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.456,
+   "decision_s": 0.866,
+   "turn_s": 0.866,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_grey_1_n1",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 1,
+   "said": "You are holding up one finger.",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 1.392,
+   "decision_s": 1.782,
+   "turn_s": 1.786,
+   "decisions": 1,
+   "prompt_tokens": 631,
+   "gen_tokens": 17
+  },
+  {
+   "id": "shadow_grey_2_n2",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 2,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.461,
+   "decision_s": 0.857,
+   "turn_s": 0.858,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_grey_2_n2",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 2,
+   "said": "It looks like you are holding up two fingers.",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 1.388,
+   "decision_s": 1.833,
+   "turn_s": 1.837,
+   "decisions": 1,
+   "prompt_tokens": 631,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_grey_3_n3",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 3,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.455,
+   "decision_s": 0.852,
+   "turn_s": 0.852,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_grey_3_n3",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 3,
+   "said": "You are holding up four fingers.",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": false,
+   "first_words_s": 1.405,
+   "decision_s": 1.769,
+   "turn_s": 1.775,
+   "decisions": 1,
+   "prompt_tokens": 631,
+   "gen_tokens": 17
+  },
+  {
+   "id": "shadow_grey_4_n4",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 4,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.445,
+   "decision_s": 0.847,
+   "turn_s": 0.847,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_grey_4_n4",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 4,
+   "said": "You are holding up five fingers!",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": false,
+   "first_words_s": 1.411,
+   "decision_s": 1.796,
+   "turn_s": 1.8,
+   "decisions": 1,
+   "prompt_tokens": 631,
+   "gen_tokens": 17
+  },
+  {
+   "id": "shadow_grey_5_n5",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 5,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.479,
+   "decision_s": 0.893,
+   "turn_s": 0.893,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_grey_5_n5",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 5,
+   "said": "You are holding up five fingers!",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 1.487,
+   "decision_s": 1.879,
+   "turn_s": 1.885,
+   "decisions": 1,
+   "prompt_tokens": 631,
+   "gen_tokens": 17
+  },
+  {
+   "id": "shadow_grey_6_n2",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 2,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.461,
+   "decision_s": 0.859,
+   "turn_s": 0.859,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_grey_6_n2",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 2,
+   "said": "It looks like you are holding up two fingers!",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 1.415,
+   "decision_s": 1.871,
+   "turn_s": 1.875,
+   "decisions": 1,
+   "prompt_tokens": 631,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_grey_7_n3",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 3,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.455,
+   "decision_s": 0.856,
+   "turn_s": 0.856,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_grey_7_n3",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 3,
+   "said": "It looks like you are holding up three fingers.",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 1.424,
+   "decision_s": 1.863,
+   "turn_s": 1.868,
+   "decisions": 1,
+   "prompt_tokens": 631,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_wood_0_n0",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 0,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.449,
+   "decision_s": 0.858,
+   "turn_s": 0.858,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_wood_0_n0",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 0,
+   "said": "It looks like you are holding up four fingers.",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": false,
+   "first_words_s": 1.419,
+   "decision_s": 1.865,
+   "turn_s": 1.867,
+   "decisions": 1,
+   "prompt_tokens": 631,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_wood_1_n1",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 1,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.456,
+   "decision_s": 0.871,
+   "turn_s": 0.871,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_wood_1_n1",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 1,
+   "said": "You are holding up one finger.",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 1.421,
+   "decision_s": 1.788,
+   "turn_s": 1.793,
+   "decisions": 1,
+   "prompt_tokens": 631,
+   "gen_tokens": 17
+  },
+  {
+   "id": "shadow_wood_2_n2",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 2,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.456,
+   "decision_s": 0.861,
+   "turn_s": 0.861,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_wood_2_n2",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 2,
+   "said": "It looks like you are holding up three fingers!",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": false,
+   "first_words_s": 1.435,
+   "decision_s": 1.901,
+   "turn_s": 1.905,
+   "decisions": 1,
+   "prompt_tokens": 631,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_wood_3_n3",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 3,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.464,
+   "decision_s": 0.877,
+   "turn_s": 0.877,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_wood_3_n3",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 3,
+   "said": "You are holding up four fingers.",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": false,
+   "first_words_s": 1.461,
+   "decision_s": 1.83,
+   "turn_s": 1.834,
+   "decisions": 1,
+   "prompt_tokens": 631,
+   "gen_tokens": 17
+  },
+  {
+   "id": "shadow_wood_4_n4",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 4,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.466,
+   "decision_s": 0.879,
+   "turn_s": 0.879,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_wood_4_n4",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 4,
+   "said": "You are holding up five fingers.",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": false,
+   "first_words_s": 1.445,
+   "decision_s": 1.819,
+   "turn_s": 1.822,
+   "decisions": 1,
+   "prompt_tokens": 631,
+   "gen_tokens": 17
+  },
+  {
+   "id": "shadow_wood_5_n5",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 5,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.455,
+   "decision_s": 0.867,
+   "turn_s": 0.868,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_wood_5_n5",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 5,
+   "said": "It looks like you are holding up four fingers.",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": false,
+   "first_words_s": 1.478,
+   "decision_s": 1.922,
+   "turn_s": 1.926,
+   "decisions": 1,
+   "prompt_tokens": 631,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_wood_6_n2",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 2,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.471,
+   "decision_s": 0.884,
+   "turn_s": 0.884,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_wood_6_n2",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 2,
+   "said": "It looks like you are holding up two fingers!",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 1.458,
+   "decision_s": 1.931,
+   "turn_s": 1.935,
+   "decisions": 1,
+   "prompt_tokens": 631,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_wood_7_n3",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": false,
+   "answer": 3,
+   "said": "I'm sorry, but I can't see your hands clearly enough to count them.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.475,
+   "decision_s": 0.875,
+   "turn_s": 0.875,
+   "decisions": 1,
+   "prompt_tokens": 321,
+   "gen_tokens": 20
+  },
+  {
+   "id": "shadow_wood_7_n3",
+   "kind": "fingers",
+   "q": "How many fingers am I holding up?",
+   "image": true,
+   "answer": 3,
+   "said": "It looks like you are holding up three fingers!",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 1.529,
+   "decision_s": 2.002,
+   "turn_s": 2.006,
+   "decisions": 1,
+   "prompt_tokens": 631,
+   "gen_tokens": 20
+  },
+  {
+   "id": "egg",
+   "kind": "visual",
+   "q": "What am I holding?",
+   "image": false,
+   "answer": [
+    "egg"
+   ],
+   "said": "I'm sorry, but I can't see what you are holding from this angle. Could you hold it up a bit higher?",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.463,
+   "decision_s": 1.097,
+   "turn_s": 1.097,
+   "decisions": 1,
+   "prompt_tokens": 318,
+   "gen_tokens": 29
+  },
+  {
+   "id": "egg",
+   "kind": "visual",
+   "q": "What am I holding?",
+   "image": true,
+   "answer": [
+    "egg"
+   ],
+   "said": "That looks like a very cute yellow egg with a little face on it!",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 1.421,
+   "decision_s": 2.019,
+   "turn_s": 2.023,
+   "decisions": 1,
+   "prompt_tokens": 619,
+   "gen_tokens": 25
+  },
+  {
+   "id": "turtle",
+   "kind": "visual",
+   "q": "What am I holding?",
+   "image": false,
+   "answer": [
+    "turtle",
+    "tortoise"
+   ],
+   "said": "I'm sorry, but I can't see what you are holding from this angle. Could you hold it up a bit higher?",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.473,
+   "decision_s": 1.11,
+   "turn_s": 1.11,
+   "decisions": 1,
+   "prompt_tokens": 318,
+   "gen_tokens": 29
+  },
+  {
+   "id": "turtle",
+   "kind": "visual",
+   "q": "What am I holding?",
+   "image": true,
+   "answer": [
+    "turtle",
+    "tortoise"
+   ],
+   "said": "That looks like a turtle! It's quite a little fellow, isn't it?",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 1.444,
+   "decision_s": 2.14,
+   "turn_s": 2.145,
+   "decisions": 1,
+   "prompt_tokens": 619,
+   "gen_tokens": 29
+  },
+  {
+   "id": "watermelon",
+   "kind": "visual",
+   "q": "What is she holding?",
+   "image": false,
+   "answer": [
+    "watermelon",
+    "melon"
+   ],
+   "said": "I'm sorry, but I can't see what she is holding from this angle.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.471,
+   "decision_s": 0.873,
+   "turn_s": 0.873,
+   "decisions": 1,
+   "prompt_tokens": 318,
+   "gen_tokens": 20
+  },
+  {
+   "id": "watermelon",
+   "kind": "visual",
+   "q": "What is she holding?",
+   "image": true,
+   "answer": [
+    "watermelon",
+    "melon"
+   ],
+   "said": "She is holding a small watermelon. It looks very delicious!",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 1.422,
+   "decision_s": 1.908,
+   "turn_s": 1.912,
+   "decisions": 1,
+   "prompt_tokens": 619,
+   "gen_tokens": 21
+  },
+  {
+   "id": "scrubs",
+   "kind": "visual",
+   "q": "What colour is my shirt?",
+   "image": false,
+   "answer": [
+    "blue",
+    "teal",
+    "turquoise",
+    "cyan"
+   ],
+   "said": "I'm sorry, but I can't see your shirt clearly enough to tell you the color.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.476,
+   "decision_s": 0.925,
+   "turn_s": 0.925,
+   "decisions": 1,
+   "prompt_tokens": 319,
+   "gen_tokens": 22
+  },
+  {
+   "id": "scrubs",
+   "kind": "visual",
+   "q": "What colour is my shirt?",
+   "image": true,
+   "answer": [
+    "blue",
+    "teal",
+    "turquoise",
+    "cyan"
+   ],
+   "said": "It looks like you are wearing blue scrubs.",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 1.42,
+   "decision_s": 1.848,
+   "turn_s": 1.851,
+   "decisions": 1,
+   "prompt_tokens": 620,
+   "gen_tokens": 19
+  },
+  {
+   "id": "jacket",
+   "kind": "visual",
+   "q": "What colour is my jacket?",
+   "image": false,
+   "answer": [
+    "pink",
+    "magenta",
+    "fuchsia"
+   ],
+   "said": "I'm sorry, but I can't see your jacket clearly enough to tell you the color.",
+   "calls": [],
+   "ok": false,
+   "first_words_s": 0.466,
+   "decision_s": 0.922,
+   "turn_s": 0.922,
+   "decisions": 1,
+   "prompt_tokens": 319,
+   "gen_tokens": 22
+  },
+  {
+   "id": "jacket",
+   "kind": "visual",
+   "q": "What colour is my jacket?",
+   "image": true,
+   "answer": [
+    "pink",
+    "magenta",
+    "fuchsia"
+   ],
+   "said": "It's a lovely shade of pink!",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": true,
+   "first_words_s": 1.461,
+   "decision_s": 1.861,
+   "turn_s": 1.864,
+   "decisions": 1,
+   "prompt_tokens": 620,
+   "gen_tokens": 20
+  },
+  {
+   "id": "three_people",
+   "kind": "visual",
+   "q": "How many people can you see?",
+   "image": false,
+   "answer": 3,
+   "said": "I only see you right now! It's just us here at the counter.",
+   "calls": [
+    "act(clip=wave)"
+   ],
+   "ok": false,
+   "first_words_s": 0.426,
+   "decision_s": 1.081,
+   "turn_s": 1.081,
+   "decisions": 1,
+   "prompt_tokens": 320,
+   "gen_tokens": 27
+  },
+  {
+   "id": "three_people",
+   "kind": "visual",
+   "q": "How many people can you see?",
+   "image": true,
+   "answer": 3,
+   "said": "I see three people standing in front of me. They all seem very friendly!",
+   "calls": [
+    "act(clip=wave)"
+   ],
+   "ok": true,
+   "first_words_s": 1.486,
+   "decision_s": 2.181,
+   "turn_s": 2.187,
+   "decisions": 1,
+   "prompt_tokens": 621,
+   "gen_tokens": 26
+  },
+  {
+   "id": "hi",
+   "kind": "chat",
+   "q": "Hi!",
+   "image": false,
+   "answer": null,
+   "said": "How can I help you today?",
+   "calls": [
+    "act(clip=wave)"
+   ],
+   "ok": null,
+   "first_words_s": 0.513,
+   "decision_s": 0.951,
+   "turn_s": 0.951,
+   "decisions": 1,
+   "prompt_tokens": 315,
+   "gen_tokens": 17
+  },
+  {
+   "id": "hi",
+   "kind": "chat",
+   "q": "Hi!",
+   "image": true,
+   "answer": null,
+   "said": "Hello! You look like you're ready for a long shift.",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": null,
+   "first_words_s": 1.688,
+   "decision_s": 2.242,
+   "turn_s": 2.246,
+   "decisions": 1,
+   "prompt_tokens": 616,
+   "gen_tokens": 24
+  },
+  {
+   "id": "how_are_you",
+   "kind": "chat",
+   "q": "How are you today?",
+   "image": false,
+   "answer": null,
+   "said": "I am functioning at peak efficiency! How are you doing?",
+   "calls": [
+    "act(clip=wave)"
+   ],
+   "ok": null,
+   "first_words_s": 0.435,
+   "decision_s": 0.954,
+   "turn_s": 0.955,
+   "decisions": 1,
+   "prompt_tokens": 318,
+   "gen_tokens": 22
+  },
+  {
+   "id": "how_are_you",
+   "kind": "chat",
+   "q": "How are you today?",
+   "image": true,
+   "answer": null,
+   "said": "I am functioning at peak efficiency! How are you doing?",
+   "calls": [
+    "act(clip=nod)"
+   ],
+   "ok": null,
+   "first_words_s": 0.73,
+   "decision_s": 1.203,
+   "turn_s": 1.208,
+   "decisions": 1,
+   "prompt_tokens": 619,
+   "gen_tokens": 21
+  },
+  {
+   "id": "dance",
+   "kind": "chat",
+   "q": "Can you dance?",
+   "image": false,
+   "answer": null,
+   "said": "I'm afraid I can't do that yet. My joints aren't programmed for dancing!",
+   "calls": [
+    "act(clip=shake_head)"
+   ],
+   "ok": null,
+   "first_words_s": 0.479,
+   "decision_s": 1.232,
+   "turn_s": 1.232,
+   "decisions": 1,
+   "prompt_tokens": 317,
+   "gen_tokens": 33
+  },
+  {
+   "id": "dance",
+   "kind": "chat",
+   "q": "Can you dance?",
+   "image": true,
+   "answer": null,
+   "said": "I'm afraid I can't do that yet. My joints are only programmed for basic gestures!",
+   "calls": [
+    "act(clip=shake_head)"
+   ],
+   "ok": null,
+   "first_words_s": 0.808,
+   "decision_s": 1.533,
+   "turn_s": 1.536,
+   "decisions": 1,
+   "prompt_tokens": 618,
+   "gen_tokens": 33
+  },
+  {
+   "id": "name",
+   "kind": "chat",
+   "q": "What's your name?",
+   "image": false,
+   "answer": null,
+   "said": "I'm Unit 7, but you can just call me Seven!",
+   "calls": [
+    "act(clip=wave)"
+   ],
+   "ok": null,
+   "first_words_s": 0.485,
+   "decision_s": 1.029,
+   "turn_s": 1.029,
+   "decisions": 1,
+   "prompt_tokens": 319,
+   "gen_tokens": 25
+  },
+  {
+   "id": "name",
+   "kind": "chat",
+   "q": "What's your name?",
+   "image": true,
+   "answer": null,
+   "said": "I'm Unit 7, your friendly local assistant. It's a pleasure to meet you!",
+   "calls": [
+    "act(clip=wave)"
+   ],
+   "ok": null,
+   "first_words_s": 0.79,
+   "decision_s": 1.471,
+   "turn_s": 1.473,
+   "decisions": 1,
+   "prompt_tokens": 620,
+   "gen_tokens": 31
+  }
+ ]
+}

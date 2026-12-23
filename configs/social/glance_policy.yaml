@@ -1,0 +1,73 @@
+# When a glance may use the shared GPU (roplay.social.near_gate.NearScheduler). Conversation has priority: the glance
+# and the decider are the same model on the same Edge-LLM server on the Thor, one request at a time.
+#
+# ONE RULE (user decision 2026-12-10, second round): glance when something changed within `near.radius_m` of the
+# robot since the last glance, at most once per `gap_s`; otherwise no glance. The head camera's depth says what is
+# near; the robot's own body is cut out (its model at the frame's joints). No pose model, no rule triggers, no
+# whole-frame change test. The pose-gated policy it replaces: configs/social/archive/glance_policy_pose_1210.yaml.
+
+gap_s: 2.0                # at most one glance per this many seconds (the user's G = 2 s, 12-10: at K = 3 the clip bench
+                          # estimated ~36 % of the Thor's GPU while glancing every 2 s; results/social/glance_trigger_1210.json)
+skip_when:                # the conversation's own states (voice loop / brain): no glance starts in these
+  - listening             # the person is speaking (VAD on): the decider's request comes when they stop
+  - deciding              # a decider call is in flight
+  - speaking              # the robot is talking (TTS on the same GPU on the Thor)
+  - looking               # the eyes' own VLM call (set-of-marks) uses the same server
+quiet_after_s: 15.0       # and not within this long after the last of them ended: the conversation is still on.
+                          # Robot 12-12 at 1.0 s: 46 glances in ~3 min of chat, all "nothing", each ~1 s (max 1.9 s) on the
+                          # one-request-at-a-time Edge-LLM; the person's next turn queued behind them (first reply audio
+                          # 4-6 s against 1.6-3.5 s). The pauses between their turns ran 5-12 s; 15 s spans them. The glance
+                          # is for noticing someone arrive or act, not for the middle of a chat.
+blind_when_arms_move: true  # while a pick / place / gesture moves the robot's arms or head: no glance, and the near
+                          # view seen afterwards becomes the reference (the robot moved, not the person). The own-body
+                          # mask (near.own_body) covers the robot in view the rest of the time
+max_in_flight: 1          # never two glances at once
+stale_after_s: 3.0        # an answer whose newest frame is older than this when it arrives is dropped, not acted on
+cooldown_s: 6.0           # after a glance's gesture or line, no other glance for this long (the body lane also plays
+                          # the same gesture once within 5 s, from any source)
+on_conversation: finish   # a line heard while a glance runs: finish (the glance completes; the decider waits) or
+                          # cancel (the client drops the request; whether Edge-LLM frees the GPU at once is not known)
+
+# --- what "something changed nearby" means (roplay.social.near_gate.NearChangeGate) ------------------------------
+# Both frames (the strip's and the last glance's newest) are shrunk to the gate's grid. A grid pixel is NEAR when its
+# depth reading is valid and under radius_m in either frame. It CHANGED when its grey level moved by more than
+# pixel_delta AND its depth moved by more than the depth noise allows (or it gained / lost a reading): colour alone is
+# light (auto-exposure, shadows), depth alone is sensor noise and edge dropouts; a person moving changes both. The
+# share of the whole view that is near, changed and not the robot itself is compared with min_share.
+near:
+  rate_hz: 10             # frames looked at per second (of the head camera's 30): a change is seen within 0.1 s
+  radius_m: 2.5           # R. The demo counter: the person stands 1.9 m from base_link (roplay.social.greeting SPOT,
+                          # the twin's demo table; the real 12-08 table's near edge 0.55 m, configs/robots table_near_x_m):
+                          # hips 1.80 m from the head camera, nearest point 1.34 m (twin, results/social/
+                          # glance_near_twin_1210.json). A passer-by behind the counter at 3.0 m from the robot: nearest
+                          # point 2.47 m (CMU walk). Twin sweep: R = 1.5 never saw the counter person, 2.0 and 2.5 saw
+                          # arrival, wave and bow (7 glances), 3.0 also glanced at the 3 m passer-by every gap. Clip bench
+                          # (results/social/glance_near_1210.json, ESTIMATED depth): 2.5 caught the most (2/4 bows, 5/6
+                          # waves), no false alarm, no glance on the walk-past clips. Not fitted to the bows: the twin's
+                          # geometry sets it; SET FROM ROBOT-DAY FOOTAGE at the real counter
+  distance: range         # what R is compared with: range = metres from the head camera along each pixel's ray (the
+                          # depth's z x the ray's length); z = the depth image's own value. The head looks down at the
+                          # counter, so z reads an upright passer-by nearer than they are (twin: the 3 m walker's z
+                          # 2.39 m; by z 13 glances in 30 s, by range none)
+  grid_px: 160            # the gate's grid: long side in pixels (the head camera's 640 x 400 / 4 = 160 x 100)
+  signal: both            # both (grey AND depth) | color | depth | either: which changes count (doc above)
+  pixel_delta: 20         # grey levels: the still clips change 0.7-1.4 on average over 2 s (results/social/
+                          # glance_trigger_1210.json change_noise); the twin's colour noise is 2 + a 2 % exposure flicker
+  part_m: [0.25, 0.10]    # the smallest thing worth a glance: a hand and forearm (as the pose-era threshold)
+  min_share: null         # null: from geometry = part_m at radius_m in the head camera, counted at its old place and
+                          # its new one: 2 fx fy (0.25 x 0.10) / R^2 / (640 x 400) = 0.0029 at R = 2.5 m
+                          # (configs/robots/agibot_g2_omnipicker.yaml head_color intrinsics). A number here overrides
+  camera: head_color      # whose intrinsics the derivation uses
+  depth_noise:            # the depth change a pixel needs: max(min_delta_m, k * sqrt(2) * sigma_at_1m * z^2, rel * z)
+    sigma_at_1m_m: 0.005  # the head depth's noise at 1 m, growing with z^2: ~5 mm at 0.8-1.2 m measured on the robot
+                          # (A0, docs/research/sim_realism.md); the twin draws 1-4 mm (roplay/sim/scene.py). SET FROM
+                          # ROBOT-DAY FOOTAGE: the p99 of still-scene frame-to-frame depth change at 1-3 m
+    k: 4.0                # 4 sigma of a difference of two readings: ~1 false pixel in 16,000 per frame
+    rel: 0.0              # a relative part (0 for the sensor; the clip bench's ESTIMATED depth needs its own: measured there)
+    min_delta_m: 0.03     # under this nothing counts (quantisation, registration)
+  invalid:                # a pixel with no depth reading (0: too close, too far, dark / shiny, a depth edge)
+    rise_share: 0.02      # pixels that lost their reading AND changed colour, as a share of the view: this many means
+                          # something came closer than the camera can read (a palm 0.08 x 0.18 m at 0.5 m covers
+                          # 2.1 % of the view): counts as a near change. Edge dropouts round a person at 3.5 m: ~0.2 %
+  own_body: true          # cut the robot out (its model at the frame's joints: roplay.perception.eyes.self_filter, the
+                          # eyes' and the in-hand check's 3-D self filter); needs the frame's joints

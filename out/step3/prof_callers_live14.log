@@ -1,0 +1,16 @@
+   Ordered by: cumulative time
+   List reduced from 4842 to 4 due to restriction <'plan_joint_path|ik.py:\\d+\\(solve\\)|fit_grip|line_reach'>
+
+Function                                                                                was called by...
+                                                                                            ncalls  tottime  cumtime
+/home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/jointplan.py:54(plan_joint_path)  <-       5    0.000    3.535  /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/grab.py:459(reach_path)
+                                                                                                 1    0.000    0.404  /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/rehearse.py:215(_home_in_joints)
+                                                                                                 1    0.000    0.363  /home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/skills.py:1186(_planned_home)
+/home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/ik.py:438(solve)                  <-     301    0.002    1.377  /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/cartesian.py:82(solve)
+                                                                                                 2    0.000    0.010  /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/grab.py:151(reach_while_leaning)
+                                                                                                35    0.000    0.933  /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/stance.py:513(verify_in_scene)
+/home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/grab.py:470(line_reach)           <-       2    0.000    0.341  /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/grab.py:772(grab)
+                                                                                                 3    0.000    0.781  /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/stance.py:1320(_reach_miss)
+/home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/fingers.py:392(fit_grip)          <-     126    0.004    0.351  /home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/stance.py:1126(fit_fingers)
+
+

@@ -1,0 +1,35 @@
+22:37:03 thor-qwen3.8-27b-nvfp4-spec-v4-trt: start (first start builds the engines)
+did not come up; see /data/roplay/edgellm/serve.log
+    sys.exit(main())
+             ^^^^^^
+  File "/data/roplay/edgellm/venv/lib/python3.12/site-packages/tensorrt_edgellm/cli.py", line 65, in main
+    return module.main(args.arguments, prog=f"{parser.prog} {args.command}")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/roplay/edgellm/venv/lib/python3.12/site-packages/tensorrt_edgellm/server/cli.py", line 38, in main
+    llm = load_model(**config.model.llm_kwargs())
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/roplay/edgellm/venv/lib/python3.12/site-packages/tensorrt_edgellm/server/runtime/engine.py", line 2558, in load_model
+    runtime = runtime_class(**{**kwargs, "model": resolved})
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/roplay/edgellm/venv/lib/python3.12/site-packages/tensorrt_edgellm/server/runtime/engine.py", line 1058, in __init__
+    prepared = prepare_model(
+               ^^^^^^^^^^^^^^
+  File "/data/roplay/edgellm/venv/lib/python3.12/site-packages/tensorrt_edgellm/server/runtime/engine_build.py", line 466, in prepare_model
+    builder_main(build_options.to_argv(model_dir, staging_dir),
+  File "/data/roplay/edgellm/venv/lib/python3.12/site-packages/tensorrt_edgellm/builder/cli.py", line 706, in main
+    _build(args, on_progress=on_progress)
+  File "/data/roplay/edgellm/venv/lib/python3.12/site-packages/tensorrt_edgellm/builder/cli.py", line 410, in _build
+    engine_path = _build_one(build_args, build_bundle, component,
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/roplay/edgellm/venv/lib/python3.12/site-packages/tensorrt_edgellm/builder/cli.py", line 307, in _build_one
+    result = build_engine(build_args,
+             ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/roplay/edgellm/venv/lib/python3.12/site-packages/tensorrt_edgellm/builder/core/builder.py", line 490, in build_engine
+    return _build_engine(args, cfg, bundle, plugin_handle)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/roplay/edgellm/venv/lib/python3.12/site-packages/tensorrt_edgellm/builder/core/builder.py", line 675, in _build_engine
+    raise RuntimeError("build_serialized_network returned None")
+RuntimeError: build_serialized_network returned None
+thor-qwen3.8-27b-nvfp4-spec-v4-trt: server failed
+stopped
+ALL DONE

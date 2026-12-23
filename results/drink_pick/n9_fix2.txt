@@ -1,0 +1,25 @@
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+ceiling: 8/10 pass; words -> docked at the shelf 24.9 s, -> served 121.4 s (twin, medians of passes)
+  seed 0 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 22.3} shelf 25.5 s served 121.4 s   
+  seed 1 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 21.3} shelf 24.6 s served 106.6 s   
+  seed 2 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 21.5} shelf 24.7 s served 121.2 s   
+  seed 3 rookie   FAIL go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 22.4} shelf 25.7 s served None s SafetyViolation: servo: a link point moves 2.50 mm in 10 ms (0.250 m/s): exceeds  {'served': "tray has nothing (want ['ginger ale']), slid -0 cm", 'safe': 'servo: a link point moves 2.50 mm in 10 ms (0.250 m/s): exceeds the 0.25 m/s link speed'}
+  seed 4 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 21.5} shelf 24.7 s served 117.9 s   
+  seed 5 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'stopped', 's': 18.4} shelf 21.7 s served 127.6 s   
+  seed 6 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 22.6} shelf 25.9 s served 133.9 s   
+  seed 7 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 22.8} shelf 26.1 s served 121.8 s  pick [failed]: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved. 
+  seed 8 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 21.6} shelf 24.9 s served 116.0 s   
+  seed 9 rookie   FAIL go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 21.9} shelf 25.1 s served 126.4 s   {'nothing_dropped': "floor [], tipped ['ginger_ale_0']", 'shelf': "tipped on the shelf ['tonic_water_0', 'sparkling_water_0'], put back nothing (want nothing)"}
+vendor: 7/10 pass; words -> docked at the shelf 19.5 s, -> served 100.8 s (twin, medians of passes)
+  seed 0 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 15.7} shelf 18.9 s served 122.3 s   
+  seed 1 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 16.5} shelf 19.8 s served 91.8 s   
+  seed 2 rookie   FAIL go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 16.5} shelf 19.7 s served 109.3 s   {'nothing_dropped': "floor [], tipped ['ginger_ale_0']"}
+  seed 3 rookie   FAIL go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 15.5} shelf 18.7 s served 106.1 s   {'nothing_dropped': "floor [], tipped ['ginger_ale_0']"}
+  seed 4 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 15.7} shelf 18.9 s served 100.1 s   
+  seed 5 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 15.7} shelf 19.0 s served 100.8 s   
+  seed 6 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 16.3} shelf 19.6 s served 107.9 s   
+  seed 7 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 16.4} shelf 19.7 s served 105.1 s  pick [failed]: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved. 
+  seed 8 rookie   PASS go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 16.3} shelf 19.5 s served 91.8 s   
+  seed 9 rookie   FAIL go_to {'args': {'place': 'shelf'}, 'status': 'done', 's': 16.4} shelf 19.7 s served None s  place [failed]: ginger_ale_0 isn't in the hand any more: it slipped out on the way and is on the floor. The hand is empty.; fetch [failed]: Unsure: fetch ginger {'served': "tray has nothing (want ['ginger ale']), slid -0 cm", 'nothing_dropped': "floor ['ginger_ale_0'], tipped []"}

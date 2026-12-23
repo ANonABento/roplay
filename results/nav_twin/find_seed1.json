@@ -1,0 +1,443 @@
+{
+ "seed": 1,
+ "explore": {
+  "status": "done",
+  "coverage": 0.9632,
+  "contacts": 0,
+  "home_off_m": 0.027
+ },
+ "places": [
+  "bin",
+  "bin far side",
+  "bin left end",
+  "bin right end",
+  "counter",
+  "counter far side",
+  "counter left end",
+  "counter right end",
+  "door",
+  "ping pong table",
+  "ping pong table far side",
+  "ping pong table left end",
+  "ping pong table right end",
+  "shelf",
+  "shelf far side",
+  "shelf left end",
+  "shelf right end",
+  "table",
+  "table far side",
+  "table left end",
+  "table right end"
+ ],
+ "accepted": {
+  "door": "door",
+  "ping pong table": "ping pong table",
+  "bin": "bin",
+  "shelf": "shelf",
+  "counter": "counter",
+  "table": "table"
+ },
+ "trials": [
+  {
+   "trial": 0,
+   "item": "remote",
+   "surface": "ping pong table",
+   "condition": "stale",
+   "status": "found",
+   "found": true,
+   "err_m": 0.024,
+   "how": "around",
+   "t_s": 11.9,
+   "looks": 3,
+   "asked": false,
+   "steps": [
+    "here",
+    "around"
+   ],
+   "say": "The remote is at the ping pong table."
+  },
+  {
+   "trial": 1,
+   "item": "remote",
+   "surface": "counter",
+   "condition": "moved",
+   "status": "found",
+   "found": true,
+   "err_m": 0.02,
+   "how": "place:table",
+   "t_s": 110.3,
+   "looks": 14,
+   "asked": false,
+   "steps": [
+    "memory",
+    "memory:ping pong table far side",
+    "(ping pong table far side: no route)",
+    "here",
+    "around",
+    "place:ping pong table far side",
+    "(ping pong table far side: no route)",
+    "place:ping pong table",
+    "place:shelf",
+    "place:table"
+   ],
+   "say": "The remote is at the table."
+  },
+  {
+   "trial": 2,
+   "item": "remote",
+   "surface": "shelf",
+   "condition": "moved",
+   "status": "found",
+   "found": true,
+   "err_m": 0.023,
+   "how": "around",
+   "t_s": 60.8,
+   "looks": 8,
+   "asked": false,
+   "steps": [
+    "memory",
+    "memory:table",
+    "here",
+    "around"
+   ],
+   "say": "The remote is at the shelf."
+  },
+  {
+   "trial": 3,
+   "item": "remote",
+   "surface": "table",
+   "condition": "none",
+   "status": "found",
+   "found": true,
+   "err_m": 0.014,
+   "how": "place:table",
+   "t_s": 110.2,
+   "looks": 13,
+   "asked": false,
+   "steps": [
+    "here",
+    "around",
+    "place:ping pong table",
+    "place:shelf",
+    "place:table"
+   ],
+   "say": "The remote is at the table."
+  },
+  {
+   "trial": 4,
+   "item": "remote",
+   "surface": "ping pong table",
+   "condition": "usual",
+   "status": "found",
+   "found": true,
+   "err_m": 0.025,
+   "how": "here",
+   "t_s": 1.9,
+   "looks": 1,
+   "asked": false,
+   "steps": [
+    "here"
+   ],
+   "say": "The remote is at the ping pong table."
+  },
+  {
+   "trial": 5,
+   "item": "soda can",
+   "surface": "counter",
+   "condition": "usual",
+   "status": "found",
+   "found": true,
+   "err_m": 0.028,
+   "how": "here",
+   "t_s": 1.8,
+   "looks": 1,
+   "asked": false,
+   "steps": [
+    "here"
+   ],
+   "say": "The soda can is at the counter."
+  },
+  {
+   "trial": 6,
+   "item": "tennis ball",
+   "surface": "shelf",
+   "condition": "none",
+   "status": "found",
+   "found": true,
+   "err_m": 0.024,
+   "how": "place:shelf",
+   "t_s": 83.4,
+   "looks": 10,
+   "asked": false,
+   "steps": [
+    "here",
+    "around",
+    "place:ping pong table",
+    "place:shelf"
+   ],
+   "say": "The tennis ball is at the shelf."
+  },
+  {
+   "trial": 7,
+   "item": "remote",
+   "surface": "table",
+   "condition": "stale",
+   "status": "found",
+   "found": true,
+   "err_m": 0.024,
+   "how": "around",
+   "t_s": 30.8,
+   "looks": 6,
+   "asked": false,
+   "steps": [
+    "here",
+    "around"
+   ],
+   "say": "The remote is at the table."
+  },
+  {
+   "trial": 8,
+   "item": "tennis ball",
+   "surface": "ping pong table",
+   "condition": "usual",
+   "status": "found",
+   "found": true,
+   "err_m": 0.027,
+   "how": "around",
+   "t_s": 32.7,
+   "looks": 6,
+   "asked": false,
+   "steps": [
+    "here",
+    "around"
+   ],
+   "say": "The tennis ball is at the ping pong table."
+  },
+  {
+   "trial": 9,
+   "item": "remote",
+   "surface": "counter",
+   "condition": "moved",
+   "status": "found",
+   "found": true,
+   "err_m": 0.016,
+   "how": "around",
+   "t_s": 22.7,
+   "looks": 4,
+   "asked": false,
+   "steps": [
+    "memory",
+    "memory:ping pong table far side",
+    "(ping pong table far side: no route)",
+    "here",
+    "around"
+   ],
+   "say": "The remote is at the counter."
+  },
+  {
+   "trial": 10,
+   "item": "mug",
+   "surface": "shelf",
+   "condition": "usual",
+   "status": "found",
+   "found": true,
+   "err_m": 0.039,
+   "how": "here",
+   "t_s": 1.8,
+   "looks": 1,
+   "asked": false,
+   "steps": [
+    "here"
+   ],
+   "say": "The mug is at the shelf."
+  },
+  {
+   "trial": 11,
+   "item": "tennis ball",
+   "surface": "table",
+   "condition": "none",
+   "status": "found",
+   "found": true,
+   "err_m": 0.027,
+   "how": "here",
+   "t_s": 1.9,
+   "looks": 1,
+   "asked": false,
+   "steps": [
+    "here"
+   ],
+   "say": "The tennis ball is at the table."
+  },
+  {
+   "trial": 12,
+   "item": "mug",
+   "surface": "ping pong table",
+   "condition": "stale",
+   "status": "found",
+   "found": true,
+   "err_m": 0.035,
+   "how": "place:ping pong table",
+   "t_s": 57.5,
+   "looks": 7,
+   "asked": false,
+   "steps": [
+    "here",
+    "around",
+    "place:ping pong table far side",
+    "(ping pong table far side: no route)",
+    "place:ping pong table"
+   ],
+   "say": "The mug is at the ping pong table."
+  },
+  {
+   "trial": 13,
+   "item": "tennis ball",
+   "surface": "counter",
+   "condition": "none",
+   "status": "found",
+   "found": true,
+   "err_m": 0.019,
+   "how": "place:counter",
+   "t_s": 87.2,
+   "looks": 13,
+   "asked": false,
+   "steps": [
+    "here",
+    "around",
+    "place:shelf",
+    "place:table",
+    "place:counter"
+   ],
+   "say": "The tennis ball is at the counter."
+  },
+  {
+   "trial": 14,
+   "item": "soda can",
+   "surface": "shelf",
+   "condition": "none",
+   "status": "found",
+   "found": true,
+   "err_m": 0.027,
+   "how": "around",
+   "t_s": 30.3,
+   "looks": 6,
+   "asked": false,
+   "steps": [
+    "here",
+    "around"
+   ],
+   "say": "The soda can is at the shelf."
+  },
+  {
+   "trial": 15,
+   "item": "remote",
+   "surface": "table",
+   "condition": "stale",
+   "status": "found",
+   "found": true,
+   "err_m": 0.016,
+   "how": "around",
+   "t_s": 23.0,
+   "looks": 4,
+   "asked": false,
+   "steps": [
+    "here",
+    "around"
+   ],
+   "say": "The remote is at the table."
+  },
+  {
+   "trial": 16,
+   "item": "remote",
+   "surface": "ping pong table",
+   "condition": "moved",
+   "status": "found",
+   "found": true,
+   "err_m": 0.026,
+   "how": "place:ping pong table",
+   "t_s": 130.8,
+   "looks": 17,
+   "asked": false,
+   "steps": [
+    "memory",
+    "here",
+    "around",
+    "place:table",
+    "place:counter",
+    "place:shelf",
+    "place:ping pong table"
+   ],
+   "say": "The remote is at the ping pong table."
+  },
+  {
+   "trial": 17,
+   "item": "tennis ball",
+   "surface": "counter",
+   "condition": "stale",
+   "status": "found",
+   "found": true,
+   "err_m": 0.026,
+   "how": "place:counter",
+   "t_s": 64.1,
+   "looks": 9,
+   "asked": false,
+   "steps": [
+    "here",
+    "around",
+    "place:counter"
+   ],
+   "say": "The tennis ball is at the counter."
+  },
+  {
+   "trial": 18,
+   "item": "mug",
+   "surface": "shelf",
+   "condition": "moved",
+   "status": "found",
+   "found": true,
+   "err_m": 0.029,
+   "how": "around",
+   "t_s": 64.1,
+   "looks": 7,
+   "asked": false,
+   "steps": [
+    "memory",
+    "memory:table",
+    "here",
+    "around"
+   ],
+   "say": "The mug is at the shelf."
+  },
+  {
+   "trial": 19,
+   "item": "tennis ball",
+   "surface": "table",
+   "condition": "usual",
+   "status": "found",
+   "found": true,
+   "err_m": 0.019,
+   "how": "place:table",
+   "t_s": 56.2,
+   "looks": 7,
+   "asked": false,
+   "steps": [
+    "here",
+    "around",
+    "place:table"
+   ],
+   "say": "The tennis ball is at the table."
+  }
+ ],
+ "n_found": 20,
+ "n": 20,
+ "median_s": 44.45,
+ "p90_s": 110.21000000000001,
+ "min_clearance_m": 0.094,
+ "by_condition": {
+  "none": "5/5",
+  "stale": "5/5",
+  "moved": "5/5",
+  "usual": "5/5"
+ },
+ "pass": true
+}

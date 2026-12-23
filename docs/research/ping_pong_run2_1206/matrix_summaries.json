@@ -1,0 +1,1392 @@
+{
+ "p1_1206/attack": {
+  "balls": 90,
+  "returned": 59,
+  "return_rate": 0.656,
+  "per_seed": {
+   "2": 0.667,
+   "7": 0.667,
+   "11": 0.633
+  },
+  "touched": 0.967,
+  "outcomes": {
+   "returned": 62,
+   "robot_missed": 3,
+   "return_out": 25
+  },
+  "abort_reasons": {},
+  "decisions": {
+   "hold / none": 64,
+   "block_push": 26
+  },
+  "by_zone": {
+   "middle": [
+    21,
+    30
+   ],
+   "forehand": [
+    21,
+    30
+   ],
+   "backhand": [
+    20,
+    30
+   ]
+  },
+  "faults": [],
+  "min_table_clear_m": 0.17,
+  "min_net_clear_m": 1.043,
+  "paddle_peak_ms": 0.412,
+  "paddle_peak_in_play_ms": 0.412,
+  "commanded_cap_rad_s": 0.3,
+  "wall_s": 167.9,
+  "dm_unaimable": {}
+ },
+ "p1_1206/dm": {
+  "balls": 90,
+  "returned": 54,
+  "return_rate": 0.6,
+  "per_seed": {
+   "2": 0.467,
+   "7": 0.633,
+   "11": 0.7
+  },
+  "touched": 0.989,
+  "outcomes": {
+   "return_out": 32,
+   "returned": 57,
+   "robot_missed": 1
+  },
+  "abort_reasons": {},
+  "decisions": {
+   "hold / none": 75,
+   "block_push": 15
+  },
+  "by_zone": {
+   "middle": [
+    19,
+    30
+   ],
+   "forehand": [
+    19,
+    30
+   ],
+   "backhand": [
+    19,
+    30
+   ]
+  },
+  "faults": [],
+  "min_table_clear_m": 0.17,
+  "min_net_clear_m": 1.043,
+  "paddle_peak_ms": 0.396,
+  "paddle_peak_in_play_ms": 0.396,
+  "commanded_cap_rad_s": 0.3,
+  "wall_s": 229.7,
+  "dm_unaimable": {
+   "dm_top": 23,
+   "dm_flat": 6,
+   "dm_side": 11,
+   "dm_back": 5
+  }
+ },
+ "p1_1206/final_attack": {
+  "balls": 90,
+  "returned": 59,
+  "return_rate": 0.656,
+  "per_seed": {
+   "2": 0.667,
+   "7": 0.667,
+   "11": 0.633
+  },
+  "touched": 0.967,
+  "outcomes": {
+   "returned": 62,
+   "robot_missed": 3,
+   "return_out": 25
+  },
+  "abort_reasons": {},
+  "decisions": {
+   "hold / none": 64,
+   "block_push": 26
+  },
+  "by_zone": {
+   "middle": [
+    21,
+    30
+   ],
+   "forehand": [
+    21,
+    30
+   ],
+   "backhand": [
+    20,
+    30
+   ]
+  },
+  "faults": [],
+  "min_table_clear_m": 0.17,
+  "min_net_clear_m": 1.043,
+  "paddle_peak_ms": 0.412,
+  "paddle_peak_in_play_ms": 0.412,
+  "commanded_cap_rad_s": 0.3,
+  "wall_s": 177.3,
+  "dm_unaimable": {}
+ },
+ "p1_1206/final_dm": {
+  "balls": 90,
+  "returned": 54,
+  "return_rate": 0.6,
+  "per_seed": {
+   "2": 0.467,
+   "7": 0.633,
+   "11": 0.7
+  },
+  "touched": 0.989,
+  "outcomes": {
+   "return_out": 32,
+   "returned": 57,
+   "robot_missed": 1
+  },
+  "abort_reasons": {},
+  "decisions": {
+   "hold / none": 75,
+   "block_push": 15
+  },
+  "by_zone": {
+   "middle": [
+    19,
+    30
+   ],
+   "forehand": [
+    19,
+    30
+   ],
+   "backhand": [
+    19,
+    30
+   ]
+  },
+  "faults": [],
+  "min_table_clear_m": 0.17,
+  "min_net_clear_m": 1.043,
+  "paddle_peak_ms": 0.396,
+  "paddle_peak_in_play_ms": 0.396,
+  "commanded_cap_rad_s": 0.3,
+  "wall_s": 213.9,
+  "dm_unaimable": {
+   "dm_top": 23,
+   "dm_flat": 6,
+   "dm_side": 11,
+   "dm_back": 5
+  }
+ },
+ "p1_1206/v_bestpull_attack": {
+  "balls": 90,
+  "returned": 64,
+  "return_rate": 0.711,
+  "per_seed": {
+   "2": 0.667,
+   "7": 0.733,
+   "11": 0.733
+  },
+  "touched": 0.967,
+  "outcomes": {
+   "returned": 65,
+   "robot_missed": 3,
+   "return_out": 22
+  },
+  "abort_reasons": {},
+  "decisions": {
+   "hold / none": 56,
+   "block_push": 34
+  },
+  "by_zone": {
+   "middle": [
+    21,
+    30
+   ],
+   "forehand": [
+    20,
+    30
+   ],
+   "backhand": [
+    24,
+    30
+   ]
+  },
+  "faults": [],
+  "min_table_clear_m": 0.17,
+  "min_net_clear_m": 0.843,
+  "paddle_peak_ms": 0.412,
+  "paddle_peak_in_play_ms": 0.399,
+  "commanded_cap_rad_s": 0.3,
+  "wall_s": 456.6,
+  "dm_unaimable": {}
+ },
+ "p1_1206/v_m02_attack": {
+  "balls": 90,
+  "returned": 65,
+  "return_rate": 0.722,
+  "per_seed": {
+   "2": 0.7,
+   "7": 0.833,
+   "11": 0.633
+  },
+  "touched": 0.967,
+  "outcomes": {
+   "returned": 67,
+   "robot_missed": 3,
+   "return_out": 20
+  },
+  "abort_reasons": {},
+  "decisions": {
+   "hold / none": 65,
+   "block_push": 25
+  },
+  "by_zone": {
+   "middle": [
+    22,
+    30
+   ],
+   "forehand": [
+    22,
+    30
+   ],
+   "backhand": [
+    23,
+    30
+   ]
+  },
+  "faults": [],
+  "min_table_clear_m": 0.17,
+  "min_net_clear_m": 1.043,
+  "paddle_peak_ms": 0.401,
+  "paddle_peak_in_play_ms": 0.401,
+  "commanded_cap_rad_s": 0.3,
+  "wall_s": 204.3,
+  "dm_unaimable": {}
+ },
+ "p1_1206/v_old_attack": {
+  "balls": 90,
+  "returned": 66,
+  "return_rate": 0.733,
+  "per_seed": {
+   "2": 0.633,
+   "7": 0.833,
+   "11": 0.733
+  },
+  "touched": 0.967,
+  "outcomes": {
+   "returned": 68,
+   "robot_missed": 3,
+   "return_out": 19
+  },
+  "abort_reasons": {},
+  "decisions": {
+   "hold / none": 66,
+   "block_push": 24
+  },
+  "by_zone": {
+   "middle": [
+    22,
+    30
+   ],
+   "forehand": [
+    22,
+    30
+   ],
+   "backhand": [
+    24,
+    30
+   ]
+  },
+  "faults": [],
+  "min_table_clear_m": 0.17,
+  "min_net_clear_m": 1.043,
+  "paddle_peak_ms": 0.401,
+  "paddle_peak_in_play_ms": 0.401,
+  "commanded_cap_rad_s": 0.3,
+  "wall_s": 160.3,
+  "dm_unaimable": {}
+ },
+ "p2_1206/base_dm_c0.3": {
+  "balls": 90,
+  "returned": 6,
+  "return_rate": 0.067,
+  "per_seed": {
+   "2": 0.033,
+   "7": 0.033,
+   "11": 0.133
+  },
+  "touched": 0.267,
+  "longest_rally": 1,
+  "rallies": 84,
+  "faults": [],
+  "aborts": {},
+  "min_table_clear_m": Infinity,
+  "min_net_clear_m": 1.382,
+  "min_table_distance_m": 0.182,
+  "paddle_peak_ms": 0.154,
+  "paddle_peak_in_play_ms": 0.0,
+  "contact_paddle_speed_ms": {
+   "n": 24,
+   "median": 0.0,
+   "max": 0.0
+  },
+  "command_cap_rad_s": 0.3,
+  "plan_vel_rad_s": 0.279,
+  "planner_stats": {
+   "no face / push lands it": 1499,
+   "no contact point in reach (ball path outside the window)": 720,
+   "ball too fast": 169,
+   "run-up: not enough time at this cap": 128,
+   "no bounce on our half predicted": 21,
+   "exact: push no longer lands": 5,
+   "contact pose / push off at the exact pose": 5
+  },
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 62,
+   "return_out: net or wide": 17,
+   "robot_missed: no swing: ball too fast (7.1 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (6.8 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (6.5 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (7.7 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (6.6 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {
+   "dm_top": 25,
+   "dm_flat": 6,
+   "dm_side": 9,
+   "dm_back": 2
+  },
+  "wall_s": 140.8
+ },
+ "p2_1206/base_dm_c0.6": {
+  "balls": 90,
+  "returned": 5,
+  "return_rate": 0.056,
+  "per_seed": {
+   "2": 0.033,
+   "7": 0.033,
+   "11": 0.1
+  },
+  "touched": 0.267,
+  "longest_rally": 1,
+  "rallies": 85,
+  "faults": [],
+  "aborts": {},
+  "min_table_clear_m": 0.214,
+  "min_net_clear_m": 1.347,
+  "min_table_distance_m": 0.178,
+  "paddle_peak_ms": 0.932,
+  "paddle_peak_in_play_ms": 0.932,
+  "contact_paddle_speed_ms": {
+   "n": 24,
+   "median": 0.0,
+   "max": 0.0
+  },
+  "command_cap_rad_s": 0.6,
+  "plan_vel_rad_s": 0.558,
+  "planner_stats": {
+   "run-up: not enough time at this cap": 3056,
+   "no face / push lands it": 1174,
+   "no contact point in reach (ball path outside the window)": 764,
+   "exact: push no longer lands": 111,
+   "contact pose / push off at the exact pose": 111,
+   "no bounce on our half predicted": 25,
+   "ball too fast": 17,
+   "re-plan refused: run-up": 9,
+   "planned": 1,
+   "re-plan refused: contact pose / push off at the exact pos": 1,
+   "re-plan refused: no face / push at this cap lands it": 1
+  },
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 65,
+   "return_out: net or wide": 18,
+   "robot_missed: swung and missed": 1,
+   "robot_missed: no swing: ball too fast (7.2 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {
+   "dm_top": 25,
+   "dm_flat": 6,
+   "dm_side": 9,
+   "dm_back": 2
+  },
+  "wall_s": 149.8
+ },
+ "p2_1206/base_dm_c1.0": {
+  "balls": 90,
+  "returned": 27,
+  "return_rate": 0.3,
+  "per_seed": {
+   "2": 0.367,
+   "7": 0.3,
+   "11": 0.233
+  },
+  "touched": 0.411,
+  "longest_rally": 3,
+  "rallies": 64,
+  "faults": [],
+  "aborts": {},
+  "min_table_clear_m": 0.172,
+  "min_net_clear_m": 1.134,
+  "min_table_distance_m": 0.157,
+  "paddle_peak_ms": 1.778,
+  "paddle_peak_in_play_ms": 1.778,
+  "contact_paddle_speed_ms": {
+   "n": 37,
+   "median": 1.308,
+   "max": 1.614
+  },
+  "command_cap_rad_s": 1.0,
+  "plan_vel_rad_s": 0.93,
+  "planner_stats": {
+   "run-up: not enough time at this cap": 11187,
+   "re-plan refused: run-up": 568,
+   "no contact point in reach (ball path outside the window)": 348,
+   "no face / push lands it": 162,
+   "re-planned": 129,
+   "exact: push no longer lands": 107,
+   "contact pose / push off at the exact pose": 107,
+   "gate: too_close_to_table": 102,
+   "gate: out_of_reach": 68,
+   "re-plan refused: no face / push at this cap lands it": 64,
+   "planned": 57,
+   "ball too fast": 57
+  },
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 27,
+   "robot_missed: swung and missed": 25,
+   "return_out: net or wide": 9,
+   "robot_missed: no swing: ball too fast (6.7 m/s > 6.5)": 1,
+   "human_missed: long": 1,
+   "robot_missed: no swing: ball too fast (7.3 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {
+   "dm_top": 25,
+   "dm_flat": 6,
+   "dm_side": 9,
+   "dm_back": 2
+  },
+  "wall_s": 171.9
+ },
+ "p2_1206/base_gentle_c0.3": {
+  "balls": 90,
+  "returned": 3,
+  "return_rate": 0.033,
+  "per_seed": {
+   "2": 0.0,
+   "7": 0.067,
+   "11": 0.033
+  },
+  "touched": 0.267,
+  "longest_rally": 1,
+  "rallies": 87,
+  "faults": [],
+  "aborts": {},
+  "min_table_clear_m": Infinity,
+  "min_net_clear_m": 1.382,
+  "min_table_distance_m": 0.182,
+  "paddle_peak_ms": 0.154,
+  "paddle_peak_in_play_ms": 0.0,
+  "contact_paddle_speed_ms": {
+   "n": 24,
+   "median": 0.0,
+   "max": 0.0
+  },
+  "command_cap_rad_s": 0.3,
+  "plan_vel_rad_s": 0.279,
+  "planner_stats": {
+   "no face / push lands it": 1709,
+   "no contact point in reach (ball path outside the window)": 728,
+   "ball too fast": 52,
+   "no bounce on our half predicted": 40,
+   "run-up: not enough time at this cap": 21,
+   "exact: push no longer lands": 1,
+   "contact pose / push off at the exact pose": 1
+  },
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 65,
+   "return_out: net or wide": 20,
+   "robot_missed: no swing: ball too fast (6.8 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (7.0 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {},
+  "wall_s": 135.8
+ },
+ "p2_1206/base_gentle_c0.6": {
+  "balls": 90,
+  "returned": 3,
+  "return_rate": 0.033,
+  "per_seed": {
+   "2": 0.0,
+   "7": 0.067,
+   "11": 0.033
+  },
+  "touched": 0.267,
+  "longest_rally": 1,
+  "rallies": 87,
+  "faults": [],
+  "aborts": {},
+  "min_table_clear_m": 0.21,
+  "min_net_clear_m": 1.364,
+  "min_table_distance_m": 0.17,
+  "paddle_peak_ms": 0.904,
+  "paddle_peak_in_play_ms": 0.904,
+  "contact_paddle_speed_ms": {
+   "n": 24,
+   "median": 0.0,
+   "max": 0.0
+  },
+  "command_cap_rad_s": 0.6,
+  "plan_vel_rad_s": 0.558,
+  "planner_stats": {
+   "run-up: not enough time at this cap": 1454,
+   "no face / push lands it": 1443,
+   "no contact point in reach (ball path outside the window)": 694,
+   "ball too fast": 105,
+   "exact: push no longer lands": 87,
+   "contact pose / push off at the exact pose": 87,
+   "no bounce on our half predicted": 29,
+   "re-plan refused: no face / push at this cap lands it": 11,
+   "planned": 1,
+   "re-plan refused: run-up": 1
+  },
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 63,
+   "return_out: net or wide": 20,
+   "robot_missed: no swing: ball too fast (6.7 m/s > 6.5)": 1,
+   "robot_missed: swung and missed": 1,
+   "robot_missed: no swing: ball too fast (6.8 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (7.2 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {},
+  "wall_s": 167.2
+ },
+ "p2_1206/base_gentle_c1.0": {
+  "balls": 90,
+  "returned": 26,
+  "return_rate": 0.289,
+  "per_seed": {
+   "2": 0.367,
+   "7": 0.3,
+   "11": 0.2
+  },
+  "touched": 0.389,
+  "longest_rally": 3,
+  "rallies": 65,
+  "faults": [],
+  "aborts": {},
+  "min_table_clear_m": 0.171,
+  "min_net_clear_m": 1.133,
+  "min_table_distance_m": 0.151,
+  "paddle_peak_ms": 1.764,
+  "paddle_peak_in_play_ms": 1.764,
+  "contact_paddle_speed_ms": {
+   "n": 35,
+   "median": 1.34,
+   "max": 1.556
+  },
+  "command_cap_rad_s": 1.0,
+  "plan_vel_rad_s": 0.93,
+  "planner_stats": {
+   "run-up: not enough time at this cap": 12717,
+   "re-plan refused: run-up": 699,
+   "no contact point in reach (ball path outside the window)": 248,
+   "exact: push no longer lands": 173,
+   "contact pose / push off at the exact pose": 173,
+   "no face / push lands it": 127,
+   "re-planned": 107,
+   "gate: out_of_reach": 92,
+   "gate: too_close_to_table": 86,
+   "planned": 66,
+   "re-plan refused: no face / push at this cap lands it": 39,
+   "no bounce on our half predicted": 30
+  },
+  "ends": {
+   "robot_missed: swung and missed": 33,
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 23,
+   "return_out: net or wide": 9
+  },
+  "dm_unaimable": {},
+  "wall_s": 165.6
+ },
+ "p2_1206/dm_gentle_c1.0": {
+  "balls": 90,
+  "returned": 32,
+  "return_rate": 0.356,
+  "per_seed": {
+   "2": 0.433,
+   "7": 0.4,
+   "11": 0.233
+  },
+  "touched": 0.533,
+  "longest_rally": 2,
+  "rallies": 59,
+  "faults": [],
+  "aborts": {},
+  "min_table_clear_m": 0.17,
+  "min_net_clear_m": 1.128,
+  "min_table_distance_m": 0.145,
+  "paddle_peak_ms": 1.859,
+  "paddle_peak_in_play_ms": 1.859,
+  "contact_paddle_speed_ms": {
+   "n": 48,
+   "median": 1.337,
+   "max": 1.58
+  },
+  "command_cap_rad_s": 1.0,
+  "plan_vel_rad_s": 0.93,
+  "planner_stats": {
+   "run-up: not enough time at this cap": 12291,
+   "re-plan refused: run-up": 566,
+   "no contact point in reach (ball path outside the window)": 249,
+   "no face / push lands it": 148,
+   "ball too fast": 137,
+   "exact: push no longer lands": 136,
+   "contact pose / push off at the exact pose": 136,
+   "re-planned": 133,
+   "gate: out_of_reach": 103,
+   "gate: too_close_to_table": 66,
+   "planned": 60,
+   "re-plan refused: no face / push at this cap lands it": 56
+  },
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 21,
+   "robot_missed: swung and missed": 19,
+   "return_out: net or wide": 15,
+   "robot_missed: no swing: ball too fast (6.5 m/s > 6.5)": 2,
+   "robot_missed: no swing: ball too fast (8.5 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (11.5 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {},
+  "wall_s": 149.4
+ },
+ "p2_1206/final_dm_c0.3": {
+  "balls": 90,
+  "returned": 24,
+  "return_rate": 0.267,
+  "per_seed": {
+   "2": 0.267,
+   "7": 0.267,
+   "11": 0.267
+  },
+  "touched": 0.511,
+  "longest_rally": 3,
+  "rallies": 67,
+  "faults": [],
+  "aborts": {},
+  "min_table_clear_m": 0.178,
+  "min_net_clear_m": 1.324,
+  "min_table_distance_m": 0.176,
+  "paddle_peak_ms": 0.139,
+  "paddle_peak_in_play_ms": 0.0,
+  "contact_paddle_speed_ms": {
+   "n": 47,
+   "median": 0.0,
+   "max": 0.0
+  },
+  "command_cap_rad_s": 0.3,
+  "plan_vel_rad_s": 0.279,
+  "planner_stats": {
+   "no face / push lands it": 1572,
+   "no contact point in reach (ball path outside the window)": 621,
+   "ball too fast": 97,
+   "no bounce on our half predicted": 31,
+   "run-up: not enough time at this cap": 9
+  },
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 42,
+   "return_out: net or wide": 21,
+   "robot_missed: no swing: ball too fast (6.6 m/s > 6.5)": 2,
+   "robot_missed: no swing: ball too fast (6.9 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (8.0 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {
+   "dm_top": 25,
+   "dm_flat": 6,
+   "dm_side": 9,
+   "dm_back": 2
+  },
+  "wall_s": 144.1
+ },
+ "p2_1206/final_dm_c0.6": {
+  "balls": 90,
+  "returned": 25,
+  "return_rate": 0.278,
+  "per_seed": {
+   "2": 0.267,
+   "7": 0.267,
+   "11": 0.3
+  },
+  "touched": 0.533,
+  "longest_rally": 3,
+  "rallies": 66,
+  "faults": [],
+  "aborts": {},
+  "min_table_clear_m": 0.173,
+  "min_net_clear_m": 1.241,
+  "min_table_distance_m": 0.173,
+  "paddle_peak_ms": 0.949,
+  "paddle_peak_in_play_ms": 0.949,
+  "contact_paddle_speed_ms": {
+   "n": 49,
+   "median": 0.0,
+   "max": 0.869
+  },
+  "command_cap_rad_s": 0.6,
+  "plan_vel_rad_s": 0.558,
+  "planner_stats": {
+   "run-up: not enough time at this cap": 1636,
+   "no face / push lands it": 1238,
+   "no contact point in reach (ball path outside the window)": 606,
+   "ball too fast": 152,
+   "exact: push no longer lands": 38,
+   "contact pose / push off at the exact pose": 38,
+   "re-plan refused: run-up": 33,
+   "no bounce on our half predicted": 16,
+   "planned": 5,
+   "re-plan refused: no face / push at this cap lands it": 4,
+   "re-plan refused: contact pose / push off at the exact pos": 2,
+   "gate: too_close_to_table": 1
+  },
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 39,
+   "return_out: net or wide": 22,
+   "robot_missed: no swing: ball too fast (6.6 m/s > 6.5)": 2,
+   "robot_missed: swung and missed": 1,
+   "robot_missed: no swing: ball too fast (6.9 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (7.3 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {
+   "dm_top": 25,
+   "dm_flat": 6,
+   "dm_side": 9,
+   "dm_back": 2
+  },
+  "wall_s": 143.1
+ },
+ "p2_1206/final_dm_c1.0": {
+  "balls": 90,
+  "returned": 42,
+  "return_rate": 0.467,
+  "per_seed": {
+   "2": 0.4,
+   "7": 0.567,
+   "11": 0.433
+  },
+  "touched": 0.6,
+  "longest_rally": 5,
+  "rallies": 48,
+  "faults": [],
+  "aborts": {
+   "too_close_to_table": 1
+  },
+  "min_table_clear_m": 0.17,
+  "min_net_clear_m": 1.096,
+  "min_table_distance_m": 0.163,
+  "paddle_peak_ms": 1.859,
+  "paddle_peak_in_play_ms": 1.859,
+  "contact_paddle_speed_ms": {
+   "n": 54,
+   "median": 1.297,
+   "max": 1.693
+  },
+  "command_cap_rad_s": 1.0,
+  "plan_vel_rad_s": 0.93,
+  "planner_stats": {
+   "run-up: not enough time at this cap": 9639,
+   "re-plan refused: run-up": 433,
+   "no contact point in reach (ball path outside the window)": 321,
+   "no face / push lands it": 199,
+   "gate: too_close_to_table": 183,
+   "ball too fast": 105,
+   "re-planned": 103,
+   "exact: push no longer lands": 78,
+   "contact pose / push off at the exact pose": 78,
+   "re-plan refused: no face / push at this cap lands it": 77,
+   "planned": 50,
+   "re-plan refused: no contact point in reach (ball path out": 41
+  },
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 17,
+   "robot_missed: swung and missed": 15,
+   "return_out: net or wide": 11,
+   "robot_missed: no swing: ball too fast (6.8 m/s > 6.5)": 2,
+   "aborted: paddle 18.5 cm over the table and dropping; stopped smoothly": 1,
+   "robot_missed: no swing: ball too fast (6.7 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (7.0 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {
+   "dm_top": 25,
+   "dm_flat": 6,
+   "dm_side": 9,
+   "dm_back": 2
+  },
+  "wall_s": 167.4
+ },
+ "p2_1206/final_gentle_c0.3": {
+  "balls": 90,
+  "returned": 18,
+  "return_rate": 0.2,
+  "per_seed": {
+   "2": 0.233,
+   "7": 0.267,
+   "11": 0.1
+  },
+  "touched": 0.522,
+  "longest_rally": 3,
+  "rallies": 72,
+  "faults": [],
+  "aborts": {},
+  "min_table_clear_m": 0.178,
+  "min_net_clear_m": 1.324,
+  "min_table_distance_m": 0.176,
+  "paddle_peak_ms": 0.139,
+  "paddle_peak_in_play_ms": 0.0,
+  "contact_paddle_speed_ms": {
+   "n": 47,
+   "median": 0.0,
+   "max": 0.0
+  },
+  "command_cap_rad_s": 0.3,
+  "plan_vel_rad_s": 0.279,
+  "planner_stats": {
+   "no face / push lands it": 1744,
+   "no contact point in reach (ball path outside the window)": 529,
+   "ball too fast": 37,
+   "no bounce on our half predicted": 17
+  },
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 43,
+   "return_out: net or wide": 29
+  },
+  "dm_unaimable": {},
+  "wall_s": 189.8
+ },
+ "p2_1206/final_gentle_c0.6": {
+  "balls": 90,
+  "returned": 19,
+  "return_rate": 0.211,
+  "per_seed": {
+   "2": 0.3,
+   "7": 0.233,
+   "11": 0.1
+  },
+  "touched": 0.522,
+  "longest_rally": 3,
+  "rallies": 71,
+  "faults": [],
+  "aborts": {},
+  "min_table_clear_m": 0.17,
+  "min_net_clear_m": 1.225,
+  "min_table_distance_m": 0.17,
+  "paddle_peak_ms": 0.96,
+  "paddle_peak_in_play_ms": 0.96,
+  "contact_paddle_speed_ms": {
+   "n": 47,
+   "median": 0.0,
+   "max": 0.923
+  },
+  "command_cap_rad_s": 0.6,
+  "plan_vel_rad_s": 0.558,
+  "planner_stats": {
+   "no face / push lands it": 1457,
+   "run-up: not enough time at this cap": 776,
+   "no contact point in reach (ball path outside the window)": 524,
+   "re-plan refused: no face / push at this cap lands it": 55,
+   "ball too fast": 45,
+   "re-plan refused: run-up": 36,
+   "no bounce on our half predicted": 26,
+   "exact: push no longer lands": 16,
+   "contact pose / push off at the exact pose": 16,
+   "planned": 9,
+   "gate: too_close_to_table": 2,
+   "re-planned": 1
+  },
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 41,
+   "return_out: net or wide": 28,
+   "robot_missed: no swing: ball too fast (7.2 m/s > 6.5)": 1,
+   "robot_missed: swung and missed": 1
+  },
+  "dm_unaimable": {},
+  "wall_s": 207.6
+ },
+ "p2_1206/final_gentle_c1.0": {
+  "balls": 90,
+  "returned": 50,
+  "return_rate": 0.556,
+  "per_seed": {
+   "2": 0.667,
+   "7": 0.633,
+   "11": 0.367
+  },
+  "touched": 0.7,
+  "longest_rally": 5,
+  "rallies": 42,
+  "faults": [],
+  "aborts": {
+   "too_close_to_table": 2
+  },
+  "min_table_clear_m": 0.166,
+  "min_net_clear_m": 1.128,
+  "min_table_distance_m": 0.149,
+  "paddle_peak_ms": 1.755,
+  "paddle_peak_in_play_ms": 1.755,
+  "contact_paddle_speed_ms": {
+   "n": 64,
+   "median": 1.316,
+   "max": 1.625
+  },
+  "command_cap_rad_s": 1.0,
+  "plan_vel_rad_s": 0.93,
+  "planner_stats": {
+   "run-up: not enough time at this cap": 10337,
+   "re-plan refused: run-up": 463,
+   "re-planned": 236,
+   "gate: too_close_to_table": 226,
+   "no contact point in reach (ball path outside the window)": 185,
+   "no face / push lands it": 111,
+   "ball too fast": 78,
+   "exact: push no longer lands": 73,
+   "contact pose / push off at the exact pose": 73,
+   "planned": 64,
+   "no bounce on our half predicted": 19,
+   "re-plan refused: no face / push at this cap lands it": 16
+  },
+  "ends": {
+   "return_out: net or wide": 13,
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 13,
+   "robot_missed: swung and missed": 11,
+   "aborted: paddle 17.9 cm over the table and dropping; stopped smoothly": 1,
+   "aborted: paddle 17.2 cm over the table and dropping; stopped smoothly": 1,
+   "robot_missed: no swing: ball too fast (7.7 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (8.0 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (6.6 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {},
+  "wall_s": 169.1
+ },
+ "p2_1206/fps60_gentle_c1.0": {
+  "balls": 60,
+  "returned": 21,
+  "return_rate": 0.35,
+  "per_seed": {
+   "2": 0.367,
+   "7": 0.357,
+   "11": 0.312
+  },
+  "touched": 0.517,
+  "longest_rally": 2,
+  "rallies": 260,
+  "faults": [],
+  "aborts": {
+   "out_of_reach": 220
+  },
+  "min_table_clear_m": 0.169,
+  "min_net_clear_m": 1.17,
+  "min_table_distance_m": 0.139,
+  "paddle_peak_ms": 1.712,
+  "paddle_peak_in_play_ms": 1.712,
+  "contact_paddle_speed_ms": {
+   "n": 32,
+   "median": 1.348,
+   "max": 1.506
+  },
+  "command_cap_rad_s": 1.0,
+  "plan_vel_rad_s": 0.93,
+  "planner_stats": {
+   "run-up: not enough time at this cap": 17327,
+   "re-plan refused: run-up": 1084,
+   "no contact point in reach (ball path outside the window)": 246,
+   "exact: push no longer lands": 243,
+   "contact pose / push off at the exact pose": 243,
+   "re-planned": 193,
+   "no face / push lands it": 148,
+   "gate: out_of_reach": 135,
+   "gate: too_close_to_table": 98,
+   "re-plan refused: no face / push at this cap lands it": 80,
+   "ball too fast": 61,
+   "planned": 49
+  },
+  "ends": {
+   "aborted: no arm pose on the way to the middle zone (blade at [-1.37, ": 111,
+   "aborted: no arm pose on the way to the middle zone (blade at [-1.35, ": 109,
+   "robot_missed: swung and missed": 19,
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 10,
+   "return_out: net or wide": 10,
+   "robot_missed: no swing: ball too fast (10.3 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {},
+  "wall_s": 809.2
+ },
+ "p2_1206/fps60_gentle_c1.0_r2": {
+  "balls": 90,
+  "returned": 34,
+  "return_rate": 0.378,
+  "per_seed": {
+   "2": 0.367,
+   "7": 0.4,
+   "11": 0.367
+  },
+  "touched": 0.511,
+  "longest_rally": 4,
+  "rallies": 58,
+  "faults": [],
+  "aborts": {},
+  "min_table_clear_m": 0.169,
+  "min_net_clear_m": 1.134,
+  "min_table_distance_m": 0.139,
+  "paddle_peak_ms": 1.72,
+  "paddle_peak_in_play_ms": 1.72,
+  "contact_paddle_speed_ms": {
+   "n": 47,
+   "median": 1.338,
+   "max": 1.559
+  },
+  "command_cap_rad_s": 1.0,
+  "plan_vel_rad_s": 0.93,
+  "planner_stats": {
+   "run-up: not enough time at this cap": 26210,
+   "re-plan refused: run-up": 1582,
+   "no contact point in reach (ball path outside the window)": 402,
+   "exact: push no longer lands": 334,
+   "contact pose / push off at the exact pose": 334,
+   "re-planned": 264,
+   "no face / push lands it": 226,
+   "gate: out_of_reach": 182,
+   "gate: too_close_to_table": 134,
+   "re-plan refused: no face / push at this cap lands it": 110,
+   "planned": 72,
+   "ball too fast": 61
+  },
+  "ends": {
+   "robot_missed: swung and missed": 27,
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 18,
+   "return_out: net or wide": 12,
+   "robot_missed: no swing: ball too fast (10.3 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {},
+  "wall_s": 258.4
+ },
+ "p2_1206/net_gentle_c1.0": {
+  "balls": 90,
+  "returned": 34,
+  "return_rate": 0.378,
+  "per_seed": {
+   "2": 0.333,
+   "7": 0.367,
+   "11": 0.433
+  },
+  "touched": 0.489,
+  "longest_rally": 5,
+  "rallies": 58,
+  "faults": [],
+  "aborts": {},
+  "min_table_clear_m": 0.17,
+  "min_net_clear_m": 1.124,
+  "min_table_distance_m": 0.14,
+  "paddle_peak_ms": 1.752,
+  "paddle_peak_in_play_ms": 1.752,
+  "contact_paddle_speed_ms": {
+   "n": 47,
+   "median": 1.352,
+   "max": 1.557
+  },
+  "command_cap_rad_s": 1.0,
+  "plan_vel_rad_s": 0.93,
+  "planner_stats": {
+   "run-up: not enough time at this cap": 13619,
+   "re-plan refused: run-up": 755,
+   "no contact point in reach (ball path outside the window)": 189,
+   "exact: push no longer lands": 183,
+   "contact pose / push off at the exact pose": 183,
+   "re-planned": 148,
+   "gate: out_of_reach": 123,
+   "gate: too_close_to_table": 117,
+   "no face / push lands it": 104,
+   "planned": 72,
+   "ball too fast": 58,
+   "re-plan refused: no face / push at this cap lands it": 35
+  },
+  "ends": {
+   "robot_missed: swung and missed": 27,
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 19,
+   "return_out: net or wide": 10,
+   "robot_missed: no swing: ball too fast (7.0 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (7.2 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {},
+  "wall_s": 207.7
+ },
+ "p2_1206/ready_dm_gentle_c1.0": {
+  "balls": 90,
+  "returned": 50,
+  "return_rate": 0.556,
+  "per_seed": {
+   "2": 0.667,
+   "7": 0.633,
+   "11": 0.367
+  },
+  "touched": 0.7,
+  "longest_rally": 5,
+  "rallies": 42,
+  "faults": [],
+  "aborts": {
+   "too_close_to_table": 2
+  },
+  "min_table_clear_m": 0.166,
+  "min_net_clear_m": 1.128,
+  "min_table_distance_m": 0.149,
+  "paddle_peak_ms": 1.755,
+  "paddle_peak_in_play_ms": 1.755,
+  "contact_paddle_speed_ms": {
+   "n": 64,
+   "median": 1.316,
+   "max": 1.625
+  },
+  "command_cap_rad_s": 1.0,
+  "plan_vel_rad_s": 0.93,
+  "planner_stats": {
+   "run-up: not enough time at this cap": 10337,
+   "re-plan refused: run-up": 463,
+   "re-planned": 236,
+   "gate: too_close_to_table": 226,
+   "no contact point in reach (ball path outside the window)": 185,
+   "no face / push lands it": 111,
+   "ball too fast": 78,
+   "exact: push no longer lands": 73,
+   "contact pose / push off at the exact pose": 73,
+   "planned": 64,
+   "no bounce on our half predicted": 19,
+   "re-plan refused: no face / push at this cap lands it": 16
+  },
+  "ends": {
+   "return_out: net or wide": 13,
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 13,
+   "robot_missed: swung and missed": 11,
+   "aborted: paddle 17.9 cm over the table and dropping; stopped smoothly": 1,
+   "aborted: paddle 17.2 cm over the table and dropping; stopped smoothly": 1,
+   "robot_missed: no swing: ball too fast (7.7 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (8.0 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (6.6 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {},
+  "wall_s": 153.6
+ },
+ "p2_1206/ready_dm_net_fps60_gentle_c1.0": {
+  "balls": 90,
+  "returned": 58,
+  "return_rate": 0.644,
+  "per_seed": {
+   "2": 0.633,
+   "7": 0.733,
+   "11": 0.567
+  },
+  "touched": 0.811,
+  "longest_rally": 7,
+  "rallies": 34,
+  "faults": [],
+  "aborts": {
+   "too_close_to_table": 1
+  },
+  "min_table_clear_m": 0.165,
+  "min_net_clear_m": 1.133,
+  "min_table_distance_m": 0.154,
+  "paddle_peak_ms": 1.822,
+  "paddle_peak_in_play_ms": 1.822,
+  "contact_paddle_speed_ms": {
+   "n": 76,
+   "median": 1.371,
+   "max": 1.701
+  },
+  "command_cap_rad_s": 1.0,
+  "plan_vel_rad_s": 0.93,
+  "planner_stats": {
+   "run-up: not enough time at this cap": 15285,
+   "re-plan refused: run-up": 775,
+   "re-planned": 603,
+   "gate: too_close_to_table": 423,
+   "no contact point in reach (ball path outside the window)": 379,
+   "ball too fast": 169,
+   "no face / push lands it": 150,
+   "exact: push no longer lands": 125,
+   "contact pose / push off at the exact pose": 125,
+   "planned": 74,
+   "re-plan refused: no face / push at this cap lands it": 48,
+   "no bounce on our half predicted": 23
+  },
+  "ends": {
+   "return_out: net or wide": 16,
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 13,
+   "robot_missed: swung and missed": 4,
+   "aborted: paddle 17.1 cm over the table and dropping; stopped smoothly": 1
+  },
+  "dm_unaimable": {},
+  "wall_s": 309.0
+ },
+ "p2_1206/ready_dm_net_gentle_c1.0": {
+  "balls": 71,
+  "returned": 47,
+  "return_rate": 0.662,
+  "per_seed": {
+   "2": 0.7,
+   "7": 0.909,
+   "11": 0.533
+  },
+  "touched": 0.789,
+  "longest_rally": 8,
+  "rallies": 145,
+  "faults": [],
+  "aborts": {
+   "out_of_reach": 118
+  },
+  "min_table_clear_m": 0.167,
+  "min_net_clear_m": 1.145,
+  "min_table_distance_m": 0.157,
+  "paddle_peak_ms": 1.855,
+  "paddle_peak_in_play_ms": 1.855,
+  "contact_paddle_speed_ms": {
+   "n": 60,
+   "median": 1.333,
+   "max": 1.618
+  },
+  "command_cap_rad_s": 1.0,
+  "plan_vel_rad_s": 0.93,
+  "planner_stats": {
+   "run-up: not enough time at this cap": 7531,
+   "re-plan refused: run-up": 340,
+   "re-planned": 234,
+   "gate: too_close_to_table": 229,
+   "no contact point in reach (ball path outside the window)": 167,
+   "ball too fast": 96,
+   "no face / push lands it": 76,
+   "exact: push no longer lands": 67,
+   "contact pose / push off at the exact pose": 67,
+   "planned": 55,
+   "re-plan refused: no face / push at this cap lands it": 27,
+   "re-plan refused: contact pose / push off at the exact pos": 12
+  },
+  "ends": {
+   "aborted: no arm pose on the way to the middle zone (blade at [-1.27, ": 118,
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 11,
+   "return_out: net or wide": 10,
+   "robot_missed: swung and missed": 3,
+   "robot_missed: no swing: ball too fast (7.1 m/s > 6.5)": 1,
+   "returned: 8 returns: stopped there": 1,
+   "robot_missed: no swing: ball too fast (6.5 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {},
+  "wall_s": 586.3
+ },
+ "p2_1206/ready_dm_net_gentle_c1.0_r2": {
+  "balls": 90,
+  "returned": 55,
+  "return_rate": 0.611,
+  "per_seed": {
+   "2": 0.7,
+   "7": 0.6,
+   "11": 0.533
+  },
+  "touched": 0.733,
+  "longest_rally": 8,
+  "rallies": 38,
+  "faults": [],
+  "aborts": {},
+  "min_table_clear_m": 0.167,
+  "min_net_clear_m": 1.145,
+  "min_table_distance_m": 0.157,
+  "paddle_peak_ms": 1.855,
+  "paddle_peak_in_play_ms": 1.855,
+  "contact_paddle_speed_ms": {
+   "n": 70,
+   "median": 1.336,
+   "max": 1.618
+  },
+  "command_cap_rad_s": 1.0,
+  "plan_vel_rad_s": 0.93,
+  "planner_stats": {
+   "run-up: not enough time at this cap": 9864,
+   "re-plan refused: run-up": 372,
+   "gate: too_close_to_table": 287,
+   "re-planned": 279,
+   "no contact point in reach (ball path outside the window)": 244,
+   "ball too fast": 127,
+   "no face / push lands it": 100,
+   "exact: push no longer lands": 85,
+   "contact pose / push off at the exact pose": 85,
+   "planned": 63,
+   "re-plan refused: no face / push at this cap lands it": 29,
+   "no bounce on our half predicted": 12
+  },
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 19,
+   "return_out: net or wide": 12,
+   "robot_missed: swung and missed": 3,
+   "robot_missed: no swing: ball too fast (7.1 m/s > 6.5)": 1,
+   "returned: 8 returns: stopped there": 1,
+   "robot_missed: no swing: ball too fast (6.8 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (6.5 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {},
+  "wall_s": 149.7
+ },
+ "p2_1206/ready_gentle_c1.0": {
+  "balls": 90,
+  "returned": 36,
+  "return_rate": 0.4,
+  "per_seed": {
+   "2": 0.433,
+   "7": 0.433,
+   "11": 0.333
+  },
+  "touched": 0.589,
+  "longest_rally": 3,
+  "rallies": 56,
+  "faults": [],
+  "aborts": {
+   "too_close_to_table": 6
+  },
+  "min_table_clear_m": 0.168,
+  "min_net_clear_m": 1.135,
+  "min_table_distance_m": 0.164,
+  "paddle_peak_ms": 1.719,
+  "paddle_peak_in_play_ms": 1.719,
+  "contact_paddle_speed_ms": {
+   "n": 54,
+   "median": 1.341,
+   "max": 1.618
+  },
+  "command_cap_rad_s": 1.0,
+  "plan_vel_rad_s": 0.93,
+  "planner_stats": {
+   "run-up: not enough time at this cap": 11346,
+   "re-plan refused: run-up": 559,
+   "no contact point in reach (ball path outside the window)": 203,
+   "gate: too_close_to_table": 186,
+   "re-planned": 182,
+   "no face / push lands it": 130,
+   "exact: push no longer lands": 99,
+   "contact pose / push off at the exact pose": 99,
+   "planned": 64,
+   "ball too fast": 45,
+   "re-plan refused: no face / push at this cap lands it": 44,
+   "no bounce on our half predicted": 30
+  },
+  "ends": {
+   "robot_missed: swung and missed": 19,
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 16,
+   "return_out: net or wide": 14,
+   "aborted: paddle 17.7 cm over the table and dropping; stopped smoothly": 2,
+   "aborted: paddle 20.0 cm over the table and dropping; stopped smoothly": 1,
+   "aborted: paddle 20.4 cm over the table and dropping; stopped smoothly": 1,
+   "aborted: paddle 18.8 cm over the table and dropping; stopped smoothly": 1,
+   "aborted: paddle 35.4 cm over the table and dropping; stopped smoothly": 1,
+   "robot_missed: no swing: ball too fast (8.6 m/s > 6.5)": 1
+  },
+  "dm_unaimable": {},
+  "wall_s": 529.7
+ }
+}

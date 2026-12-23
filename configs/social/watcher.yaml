@@ -1,0 +1,47 @@
+# The pose watcher's rules (roplay.social.watcher). Lengths are in the person's own torso lengths (shoulder midpoint
+# to hip midpoint in the image), so the rules do not depend on how far away they stand. Stated, then checked on the
+# event set (roplay.social.event_bench); not fitted.
+
+rate_hz: 10               # frames looked at per second (of the camera's own rate)
+min_kp_conf: 0.5          # a keypoint under this confidence is not seen
+min_person_score: 0.5     # a person under this mean confidence is not there
+lost_s: 1.5               # a person unseen this long ends the track (a deep bow can hide them for a moment)
+
+facing:                   # facing the robot: the nose between the shoulders, both shoulders seen
+  margin: 0.15            # of the shoulder width, outside the shoulders still counts
+
+still:                    # standing still: the hip midpoint moves less than this (torso lengths per s)
+  max_speed: 0.35
+  window_s: 0.6
+
+approached:               # arrived in front of the robot: grew in view, then stood still facing it
+  near_size: 0.18         # torso length / image height at "near" (about 2 m for the G2 head camera; twin)
+  grow: 1.25              # the size grew by this factor in the last grow_window_s ...
+  grow_window_s: 4.0
+  still_s: 0.8            # ... and then stood still, facing, this long
+
+waved:                    # a hand up at the shoulder or above, held, standing still and facing
+  raised: 0.85            # the wrist's height over the hip midpoint (shoulder midpoint = 1.0)
+  out: 0.15               # and out to the side of its shoulder by at least this (a reach goes forward, not out)
+  hold_s: 0.5
+  gap_frames: 2           # missed frames allowed inside the hold
+
+bowed:                    # the head drops toward the shoulders and comes back, facing the robot before it
+  baseline_s: 1.0         # the person's own standing head height: the median over this before the drop (the drop
+                          # must start while they stand still: a walker's head bobs)
+  drop: 0.3               # the head's drop (nose below the shoulder midpoint, torso lengths) over the baseline
+  max_s: 4.0              # drop and return within this
+  back: 0.5               # returned: within this share of the drop from the baseline
+  min_down_frames: 2      # frames at the drop (or unseen after it began) before it counts: one noisy frame is not a bow
+  lost_counts_as_down: true  # unseen during a drop that had begun (the model loses a deep bow) counts as down
+  # a bend to pick something up takes the hands below the knees: not a bow. OFF: across a table the knees are hidden
+  # and the pose model guesses them (MediaPipe, greeting run 2: hidden knees at 0.77-0.98 confidence, jumping 90 px
+  # between frames, made a real bow "a bend"). The event bench scores it both ways.
+  hands_above_knee: false
+
+left:
+  absent_s: 3.0           # gone this long after being near
+
+min_confidence: 0.6       # an event under this is not acted on (logged)
+cooldown_s: {approached: 30.0, waved: 6.0, bowed: 6.0, left: 30.0}
+global_gap_s: 1.0         # no two responses closer than this

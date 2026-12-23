@@ -1,0 +1,55 @@
+# Vendor-side tweaks we own on the Thor (robot 1, agi@10.42.1.101). The single record of what we changed outside our
+# repo, and the input of scripts/thor_vendor_config.py (show | apply | undo) and scripts/preflight.py (checks they
+# match). Nothing here is applied by itself: `apply` writes only the entries with `apply: true` (or the ones named with
+# --only), each with a backup and a read-back; `undo` puts back the vendor value recorded under `vendor:`.
+#
+# Sudo: only through the Mac Keychain (service roplay-thor-sudo, account agi), piped into `sudo -S`; never printed,
+# never written to a file or log.
+
+thor: agi@10.42.1.101
+backup_dir: /data/roplay/vendor_overrides   # on the Thor: a copy of every file before we change it, plus a log
+
+overrides:
+  # The OmniPicker's startup squeeze force (12-15 night, user: "just enough so it doesn't slip"; the paddle slipped at
+  # effort ~22 with the vendor default). The HAL reads both copies at start, so the new value is in force only after
+  # a reboot (a power cycle on 12-15; a HAL-only restart is unverified). It is one fixed force for every grip: soft
+  # items may squash (docs/research/grip_trials_1214.md); 1.0 if the paddle still slips.
+  gripper_force:
+    apply: true
+    kind: yaml_keys
+    reboot: true
+    files:
+      - ~/app/conf/hal/uniform_left_config.yaml
+      - ~/app/conf/hal/uniform_right_config.yaml
+      - ~/app/share/hal/config/uniform_left_config.yaml
+      - ~/app/share/hal/config/uniform_right_config.yaml
+    want:
+      default_force: true
+      default_force_data: [0.85]     # x 30 N full scale (ending_range.yaml) ~ 25 N, the twin's grip assumption
+    vendor:                          # the shipped values (backups on the Thor: *.bak_1215_before_force)
+      default_force: false
+      default_force_data: [0.5]
+
+  # Our cores. The vendor perfguard pins user.slice (every ssh session, the console, voice, Edge-LLM, ping pong) to
+  # 11-13 at each boot (/run/systemd/system.control/user.slice.d/50-AllowedCPUs.conf). Off by default: pick the two
+  # extra cores from `thor_vendor_config.py show --cores` (lowest busy, no vendor real-time thread; never 0 = CAN
+  # interrupts, never 2, 9, 10 = the arm HAL; docs/research/pp6_thor_cores.md), put them in `want`, then
+  # `apply --only cpus`. persist: false = `systemctl set-property --runtime` (gone at reboot, perfguard's 11-13 back);
+  # true = a drop-in /etc/systemd/system.control/user.slice.d/60-roplay-AllowedCPUs.conf (outlives reboots).
+  cpus:
+    apply: true
+    kind: slice_cpus
+    reboot: false
+    unit: user.slice
+    persist: false
+    want: "3-7,11-13"                # 12-16: user's pick; idle at boot 3-7 were 17-20 % busy, no vendor RT thread (8 = hal-loop)
+    vendor: "11-13"
+
+  # The vendor's DDS topic recorder: it runs at idle on our cores (docs/research/teleop_plan_1211.md). Off by default:
+  # it may feed the vendor's logs / fault reports (the user's call). Stopped for this boot only (it comes back at the
+  # next boot); `apply` refuses if its systemd unit holds anything besides dds_record.
+  dds_record:
+    apply: false
+    kind: stop_process_unit
+    reboot: false
+    process: dds_record

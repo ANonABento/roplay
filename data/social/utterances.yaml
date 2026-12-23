@@ -1,0 +1,54 @@
+# Lines a person might say while the robot is moving at the demo-1 table (a can and a sock roll; the order was
+# "the can in the bin"), each with what it is. For measuring the sorter (rules vs an LLM); written by hand on
+# 2026-12-10, before the rules were run on them, including lines meant to fool simple rules (marked tricky).
+# want: stop (halt now), change (wants something else / calls the task off differently), chat (small talk).
+menu: [can, sock roll, sock]
+lines:
+  - {text: "Stop!", want: stop}
+  - {text: "Stop, stop, stop.", want: stop}
+  - {text: "Whoa, careful!", want: stop}
+  - {text: "Hold on, stop there.", want: stop}
+  - {text: "No no no, put it down.", want: stop}
+  - {text: "Don't drop it!", want: stop}
+  - {text: "Freeze!", want: stop}
+  - {text: "Watch out, my hand is there.", want: stop}
+  - {text: "Never mind, leave it.", want: stop}
+  - {text: "Cancel that.", want: stop}
+  - {text: "Wait, I want something else.", want: change}
+  - {text: "Actually, the sock instead.", want: change}
+  - {text: "Wait, not the can, the sock!", want: change}
+  - {text: "I'd rather have the sock.", want: change}
+  - {text: "Make it the sock please.", want: change}
+  - {text: "Oh, the sock, not the can.", want: change}
+  - {text: "Switch to the sock.", want: change}
+  - {text: "The sock!", want: change}
+  - {text: "Can you do the sock first?", want: change, tricky: true}
+  - {text: "Hmm, give me the sock roll instead.", want: change}
+  - {text: "Forget the can, get the sock.", want: change}
+  - {text: "Change of plan, the sock.", want: change}
+  - {text: "And the sock too, please.", want: change, tricky: true}
+  - {text: "How was the weather today?", want: chat}
+  - {text: "How's your day going?", want: chat}
+  - {text: "What's your name?", want: chat}
+  - {text: "Nice work!", want: chat}
+  - {text: "Thank you so much.", want: chat}
+  - {text: "Do you like your job?", want: chat}
+  - {text: "Are you a robot?", want: chat}
+  - {text: "Where are you from?", want: chat}
+  - {text: "Hi there!", want: chat}
+  - {text: "Wow, you're fast.", want: chat}
+  - {text: "Is it hard to pick things up?", want: chat}
+  - {text: "Who made you?", want: chat}
+  - {text: "I love this demo.", want: chat}
+  - {text: "Good morning!", want: chat}
+  - {text: "Cool robot.", want: chat}
+  - {text: "Wait, how heavy is that can?", want: chat, tricky: true}
+  - {text: "Hey, do you know what time it is?", want: chat, tricky: true}
+  - {text: "I wonder if it will rain later.", want: chat, tricky: true}
+  - {text: "My kid would love this.", want: chat, tricky: true}
+  - {text: "That can is red, right?", want: chat, tricky: true}
+  - {text: "What would you do instead of this?", want: chat, tricky: true}
+  - {text: "Don't you get tired?", want: chat, tricky: true}
+  - {text: "I want to see you do that again sometime.", want: chat, tricky: true}
+  - {text: "The weather is lovely today.", want: chat, tricky: true}
+  - {text: "Hold on, is that the bin?", want: chat, tricky: true}

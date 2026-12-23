@@ -1,0 +1,12 @@
+{"what": "same-host paired A/B, test_v1 goto jobs (5 per source + room1real 3 + 5 failure-bank cluster seeds = 53 jobs, repeat 0), today (flag off) vs ROPLAY_NAV_OWN=1 + ROPLAY_NAV_PLAIN=1; Spark 36 jobs, desktop 17 jobs; today and own of a job always on the same host",
+ "code": "sim2-ownnav2 4828714c+ (today rows) / final own commit (own rows); g2-runtime af0b33b1 merged",
+ "paired_gotos": 159, "driven_either": 108,
+ "success": {"today": 38, "own": 18},
+ "contacts": {"today": 22, "today_rows": 18, "own": 8, "own_rows": 6},
+ "body_contacts": {"today": 3, "own": 0},
+ "box_runovers": {"today": 12, "own": 4},
+ "card_all": {"wiggles_per_m": [0.22, 7.84], "phantom_per_50m": [0.0, 5.52], "false_hold": [15, 2]},
+ "own_fail_reasons": {"no progress for 25 s": 49, "time limit": 12, "final approach blocked": 2},
+ "earlier_rounds_vs_spark_baseline_r0_97_driven": {"r1": [29, 37, "contacts 6 vs 23"], "r2": [20, 37], "r3": [34, 37, "contacts 55 (approach handoff from 1 m)"], "r4": [6, 63, "map-cell swept check at 4.5 cm"]},
+ "tick_ms": {"p50": 18.8, "p95_median": 32.0, "p95_max": 43.0, "max": 79, "map_insert_p50": 10.5, "swept_check_p50": 2.5, "host": "Spark GB10 / desktop core, 4/2 workers"},
+ "gate": "FAIL"}

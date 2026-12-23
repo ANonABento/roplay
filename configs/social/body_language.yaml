@@ -1,0 +1,34 @@
+# The body-language lane's rules (roplay.orchestrator.next.body_lane). Data, not code.
+#
+# A gesture's body parts come from its manifest (params.parts: torso, head, l_arm, r_arm). What a running activity
+# occupies is below, by the prefix of the skills' activity name ("tool:stage:item", SimSkills._doing). Hand-written
+# skills have no manifest, so their parts are written here; first match wins.
+busy:
+  - {activity: "look", parts: [head]}                    # the eyes' look: the head carries the camera
+  - {activity: "pick:", parts: [torso, l_arm, r_arm]}    # the twin's pick sees by truth; on the robot add head (the
+  - {activity: "discard:", parts: [torso, l_arm, r_arm]} #   look before and the drop check after are their own steps)
+  - {activity: "place:", parts: [torso, l_arm, r_arm]}
+  - {activity: "go_to:", parts: [torso, head, l_arm, r_arm]}
+  - {activity: "gesture:", parts: [torso, head, l_arm, r_arm]}  # one gesture at a time
+  - {activity: "", parts: []}                            # idle
+
+# A gesture whose parts are free now plays (idle: as a skill; during an action: layered on its free parts, twin
+# only). One whose parts are taken goes through these, in order, until one applies:
+#   substitute: the first of its substitutes whose parts are free (a nod for a wave while the arms work)
+#   defer:      queued; played when the body is free, unless older than defer_max_s by then
+#   drop:       not played (the brain is told)
+on_conflict: [substitute, defer]
+substitutes:
+  wave: [nod]
+  bow: [bow_torso, nod]
+  bow_torso: [nod]
+  shrug: [shake_head]
+  thinking: [nod]
+defer_max_s: 20.0
+# The same gesture (or one of its substitutes) asked again while it plays, waits, or within this many seconds after
+# it ended is dropped: the brain's `act` and the watcher's response to one greeting make one wave.
+repeat_gap_s: 5.0
+
+# Layering during an action (twin only: on the robot one process owns the servo stream, motion_gate.py): only a
+# gesture that moves these parts alone may layer.
+layer_parts: [head]

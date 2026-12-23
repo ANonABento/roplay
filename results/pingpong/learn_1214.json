@@ -1,0 +1,902 @@
+{
+ "date": "2026-12-14",
+ "step": "learn (4 of 4)",
+ "protocol": "scripts/rally_scorecard_base.sh --acc 22 (step 3's best stack, s3_F_acc22_full), 10 seeds x 30, paired per seed; fresh seeds 41 43 47 53 59 61 67 71 79 83 (73 skipped: pre-existing setup bug, no 'middle' zone)",
+ "policy": {
+  "path": "docs/research/ping_pong_learned_1214/residual_ppo_1214.npz",
+  "size_kb": 58,
+  "layers": [
+   [
+    36,
+    64
+   ],
+   [
+    64,
+    64
+   ],
+   [
+    64,
+    7
+   ]
+  ],
+  "training": "numpy PPO, paired bandit, 4 caps x 1024 strokes / iteration, 80 iterations (best on held-out seeds 124-127: iteration 30), 15 min on the 5090 + 14 CPU workers",
+  "bank": "rally_eval --record on the base, seeds 100-127, caps 1.5/2.0/3.0/3.6, gentle + DM (6725 balls, 3830 with a plan)"
+ },
+ "gpu_env_agreement": {
+  "1.5": {
+   "recorded_ctrl": {
+    "same_touched": 0.9952,
+    "same_clean": 0.9827,
+    "cpu_clean": 882,
+    "warp_clean": 863,
+    "cpu_touched": 1068,
+    "warp_touched": 1070,
+    "clipped_worlds": 0
+   },
+   "targets_dead_time": {
+    "same_touched": 0.9964,
+    "same_clean": 0.9863,
+    "cpu_clean": 882,
+    "warp_clean": 865,
+    "cpu_touched": 1068,
+    "warp_touched": 1068,
+    "clipped_worlds": 0
+   },
+   "targets_no_dead_time": {
+    "same_touched": 0.9452,
+    "same_clean": 0.8911,
+    "cpu_clean": 882,
+    "warp_clean": 757,
+    "cpu_touched": 1068,
+    "warp_touched": 1022,
+    "clipped_worlds": 808
+   }
+  },
+  "2.0": {
+   "recorded_ctrl": {
+    "same_touched": 0.9852,
+    "same_clean": 0.9674,
+    "cpu_clean": 910,
+    "warp_clean": 871,
+    "cpu_touched": 1106,
+    "warp_touched": 1123,
+    "clipped_worlds": 0
+   },
+   "targets_dead_time": {
+    "same_touched": 0.9876,
+    "same_clean": 0.9704,
+    "cpu_clean": 910,
+    "warp_clean": 876,
+    "cpu_touched": 1106,
+    "warp_touched": 1125,
+    "clipped_worlds": 0
+   },
+   "targets_no_dead_time": {
+    "same_touched": 0.9224,
+    "same_clean": 0.8679,
+    "cpu_clean": 910,
+    "warp_clean": 743,
+    "cpu_touched": 1106,
+    "warp_touched": 1037,
+    "clipped_worlds": 739
+   }
+  }
+ },
+ "headroom": {
+  "1.5": {
+   "strokes": 165,
+   "K": 16,
+   "M": 4,
+   "scale": 0.5,
+   "planner": 0.7212,
+   "random_mean": 0.7092,
+   "oracle_best_of_K_same_draws": 0.797,
+   "best_picked_on_half_judged_on_other_half": 0.7667,
+   "planner_on_judge_half": 0.7424,
+   "planner_flips_across_draws": 0.2485,
+   "random_used": 0.501
+  },
+  "2.0": {
+   "strokes": 166,
+   "K": 16,
+   "M": 4,
+   "scale": 0.5,
+   "planner": 0.7244,
+   "random_mean": 0.7143,
+   "oracle_best_of_K_same_draws": 0.8163,
+   "best_picked_on_half_judged_on_other_half": 0.7651,
+   "planner_on_judge_half": 0.7319,
+   "planner_flips_across_draws": 0.247,
+   "random_used": 0.557
+  }
+ },
+ "robust_gpu": {
+  "nominal (no randomisation)": {
+   "1.5": {
+    "policy": 0.7758,
+    "planner": 0.7758,
+    "gain": 0.0,
+    "se": 0.0121
+   },
+   "2.0": {
+    "policy": 0.8313,
+    "planner": 0.7831,
+    "gain": 0.0482,
+    "se": 0.0205
+   },
+   "3.0": {
+    "policy": 0.8481,
+    "planner": 0.7848,
+    "gain": 0.0633,
+    "se": 0.0194
+   },
+   "3.6": {
+    "policy": 0.8182,
+    "planner": 0.7758,
+    "gain": 0.0424,
+    "se": 0.0179
+   },
+   "mean_gain": 0.0385
+  },
+  "dead time -10 ms": {
+   "1.5": {
+    "policy": 0.7818,
+    "planner": 0.7818,
+    "gain": 0.0,
+    "se": 0.0105
+   },
+   "2.0": {
+    "policy": 0.8313,
+    "planner": 0.7711,
+    "gain": 0.0602,
+    "se": 0.0144
+   },
+   "3.0": {
+    "policy": 0.8418,
+    "planner": 0.7753,
+    "gain": 0.0665,
+    "se": 0.0166
+   },
+   "3.6": {
+    "policy": 0.8,
+    "planner": 0.7576,
+    "gain": 0.0424,
+    "se": 0.0126
+   },
+   "mean_gain": 0.0423
+  },
+  "dead time +10 ms": {
+   "1.5": {
+    "policy": 0.7697,
+    "planner": 0.7515,
+    "gain": 0.0182,
+    "se": 0.0113
+   },
+   "2.0": {
+    "policy": 0.8193,
+    "planner": 0.7771,
+    "gain": 0.0422,
+    "se": 0.0126
+   },
+   "3.0": {
+    "policy": 0.8481,
+    "planner": 0.7911,
+    "gain": 0.057,
+    "se": 0.013
+   },
+   "3.6": {
+    "policy": 0.8,
+    "planner": 0.7697,
+    "gain": 0.0303,
+    "se": 0.0127
+   },
+   "mean_gain": 0.0369
+  },
+  "dead time +20 ms (past training)": {
+   "1.5": {
+    "policy": 0.7758,
+    "planner": 0.7212,
+    "gain": 0.0545,
+    "se": 0.0139
+   },
+   "2.0": {
+    "policy": 0.8072,
+    "planner": 0.7651,
+    "gain": 0.0422,
+    "se": 0.0126
+   },
+   "3.0": {
+    "policy": 0.8038,
+    "planner": 0.7595,
+    "gain": 0.0443,
+    "se": 0.0132
+   },
+   "3.6": {
+    "policy": 0.7939,
+    "planner": 0.7333,
+    "gain": 0.0606,
+    "se": 0.0145
+   },
+   "mean_gain": 0.0504
+  },
+  "table friction 0.20": {
+   "1.5": {
+    "policy": 0.7636,
+    "planner": 0.7636,
+    "gain": 0.0,
+    "se": 0.0148
+   },
+   "2.0": {
+    "policy": 0.8193,
+    "planner": 0.7771,
+    "gain": 0.0422,
+    "se": 0.0197
+   },
+   "3.0": {
+    "policy": 0.8608,
+    "planner": 0.7911,
+    "gain": 0.0696,
+    "se": 0.0221
+   },
+   "3.6": {
+    "policy": 0.7939,
+    "planner": 0.7576,
+    "gain": 0.0364,
+    "se": 0.019
+   },
+   "mean_gain": 0.037
+  },
+  "table friction 0.30": {
+   "1.5": {
+    "policy": 0.7818,
+    "planner": 0.7697,
+    "gain": 0.0121,
+    "se": 0.0148
+   },
+   "2.0": {
+    "policy": 0.8313,
+    "planner": 0.7651,
+    "gain": 0.0663,
+    "se": 0.0228
+   },
+   "3.0": {
+    "policy": 0.8418,
+    "planner": 0.7785,
+    "gain": 0.0633,
+    "se": 0.0194
+   },
+   "3.6": {
+    "policy": 0.8061,
+    "planner": 0.7636,
+    "gain": 0.0424,
+    "se": 0.0157
+   },
+   "mean_gain": 0.046
+  },
+  "launch / eye errors x1": {
+   "1.5": {
+    "policy": 0.7394,
+    "planner": 0.7182,
+    "gain": 0.0212,
+    "se": 0.0124
+   },
+   "2.0": {
+    "policy": 0.8012,
+    "planner": 0.738,
+    "gain": 0.0633,
+    "se": 0.0153
+   },
+   "3.0": {
+    "policy": 0.8038,
+    "planner": 0.7342,
+    "gain": 0.0696,
+    "se": 0.015
+   },
+   "3.6": {
+    "policy": 0.7697,
+    "planner": 0.703,
+    "gain": 0.0667,
+    "se": 0.0156
+   },
+   "mean_gain": 0.0552
+  },
+  "launch / eye errors x2 (past training)": {
+   "1.5": {
+    "policy": 0.6394,
+    "planner": 0.6,
+    "gain": 0.0394,
+    "se": 0.0144
+   },
+   "2.0": {
+    "policy": 0.6386,
+    "planner": 0.5723,
+    "gain": 0.0663,
+    "se": 0.0177
+   },
+   "3.0": {
+    "policy": 0.6962,
+    "planner": 0.6361,
+    "gain": 0.0601,
+    "se": 0.0161
+   },
+   "3.6": {
+    "policy": 0.6394,
+    "planner": 0.5879,
+    "gain": 0.0515,
+    "se": 0.0161
+   },
+   "mean_gain": 0.0543
+  }
+ },
+ "latency": {
+  "forward": {
+   "policy": "docs/research/ping_pong_learned_1214/residual_ppo_1214.npz",
+   "layers": [
+    [
+     36,
+     64
+    ],
+    [
+     64,
+     64
+    ],
+    [
+     64,
+     7
+    ]
+   ],
+   "flops_per_decision": 13903,
+   "cpu_numpy_ms": {
+    "p50": 0.0081,
+    "p90": 0.0082,
+    "p99": 0.0098
+   },
+   "gpu_warp_ms": {
+    "p50": 0.0928,
+    "p90": 0.0952
+   },
+   "thor_estimate_ms_p90": 0.0164,
+   "thor_note": "ASSUMED 2.0x this desktop's single-thread numpy time; the forward is 13903 FLOPs, i.e. call overhead, not arithmetic, on any CPU"
+  },
+  "planning_added_scope_all": {
+   "policy": {
+    "p50_median_over_seeds": 0.02,
+    "p90_median_over_seeds": 0.03,
+    "max": 9.1
+   },
+   "added": {
+    "p50_median_over_seeds": 0.4,
+    "p90_median_over_seeds": 2.47,
+    "max": 45.7
+   },
+   "per_plan": {
+    "p50_median_over_seeds": 8.71,
+    "p90_median_over_seeds": 40.97,
+    "max": 353.9
+   }
+  },
+  "planning_added_scope_accepted": {
+   "policy": {
+    "p50_median_over_seeds": 0.02,
+    "p90_median_over_seeds": 0.03,
+    "max": 9.1
+   },
+   "added": {
+    "p50_median_over_seeds": 8.26,
+    "p90_median_over_seeds": 14.44,
+    "max": 79.3
+   },
+   "per_plan": {
+    "p50_median_over_seeds": 0.0,
+    "p90_median_over_seeds": 27.54,
+    "max": 349.2
+   }
+  }
+ },
+ "runs": {
+  "s3_F_acc22_full (base)": {
+   "cells": {
+    "dm_c1.5": {
+     "returns_pct": 48.0,
+     "faults": 0,
+     "aborts": 11,
+     "longest": 4,
+     "min_table_distance_m": 0.037,
+     "residual_used": null,
+     "rallies3_pct": 8.4,
+     "paired_vs_base": "+2.0 (2.7)"
+    },
+    "dm_c2.0": {
+     "returns_pct": 48.3,
+     "faults": 0,
+     "aborts": 22,
+     "longest": 4,
+     "min_table_distance_m": 0.067,
+     "residual_used": null,
+     "rallies3_pct": 8.1,
+     "paired_vs_base": "+4.3 (2.3)"
+    },
+    "dm_c3.0": {
+     "returns_pct": 46.3,
+     "faults": 0,
+     "aborts": 31,
+     "longest": 4,
+     "min_table_distance_m": 0.057,
+     "residual_used": null,
+     "rallies3_pct": 3.7,
+     "paired_vs_base": "+4.3 (2.3)"
+    },
+    "dm_c3.6": {
+     "returns_pct": 45.7,
+     "faults": 0,
+     "aborts": 28,
+     "longest": 5,
+     "min_table_distance_m": 0.061,
+     "residual_used": null,
+     "rallies3_pct": 7.8,
+     "paired_vs_base": "+6.7 (3.1)"
+    },
+    "gentle_c1.5": {
+     "returns_pct": 60.7,
+     "faults": 0,
+     "aborts": 8,
+     "longest": 6,
+     "min_table_distance_m": 0.077,
+     "residual_used": null,
+     "rallies3_pct": 20.9,
+     "paired_vs_base": "+3.3 (1.6)"
+    },
+    "gentle_c2.0": {
+     "returns_pct": 55.7,
+     "faults": 0,
+     "aborts": 24,
+     "longest": 8,
+     "min_table_distance_m": 0.059,
+     "residual_used": null,
+     "rallies3_pct": 11.6,
+     "paired_vs_base": "+2.3 (2.1)"
+    },
+    "gentle_c3.0": {
+     "returns_pct": 56.3,
+     "faults": 0,
+     "aborts": 31,
+     "longest": 5,
+     "min_table_distance_m": 0.076,
+     "residual_used": null,
+     "rallies3_pct": 11.6,
+     "paired_vs_base": "+6.7 (2.3)"
+    },
+    "gentle_c3.6": {
+     "returns_pct": 57.3,
+     "faults": 0,
+     "aborts": 34,
+     "longest": 5,
+     "min_table_distance_m": 0.071,
+     "residual_used": null,
+     "rallies3_pct": 13.8,
+     "paired_vs_base": "+8.3 (1.9)"
+    }
+   },
+   "summary": [
+    "Mean clean returns: 52.3 % over 8 cells",
+    "Paired change over 10 seeds x 8 cells: +4.7 points (SE 0.7, +6.3 SE) -> merge rule (paired, 2 SE): PASS"
+   ]
+  },
+  "s4_P_full (residual, scope all)": {
+   "cells": {
+    "dm_c1.5": {
+     "returns_pct": 52.3,
+     "faults": 0,
+     "aborts": 12,
+     "longest": 7,
+     "min_table_distance_m": 0.065,
+     "residual_used": 1166,
+     "rallies3_pct": 10.2,
+     "paired_vs_base": "+4.3 (2.4)"
+    },
+    "dm_c2.0": {
+     "returns_pct": 53.0,
+     "faults": 0,
+     "aborts": 27,
+     "longest": 5,
+     "min_table_distance_m": 0.072,
+     "residual_used": 1239,
+     "rallies3_pct": 10.2,
+     "paired_vs_base": "+4.7 (1.7)"
+    },
+    "dm_c3.0": {
+     "returns_pct": 55.7,
+     "faults": 0,
+     "aborts": 33,
+     "longest": 8,
+     "min_table_distance_m": 0.068,
+     "residual_used": 1163,
+     "rallies3_pct": 12.4,
+     "paired_vs_base": "+9.3 (1.9)"
+    },
+    "dm_c3.6": {
+     "returns_pct": 53.0,
+     "faults": 0,
+     "aborts": 22,
+     "longest": 7,
+     "min_table_distance_m": 0.0,
+     "residual_used": 1161,
+     "rallies3_pct": 10.7,
+     "paired_vs_base": "+7.3 (2.4)"
+    },
+    "gentle_c1.5": {
+     "returns_pct": 64.0,
+     "faults": 0,
+     "aborts": 7,
+     "longest": 8,
+     "min_table_distance_m": 0.039,
+     "residual_used": 1362,
+     "rallies3_pct": 19.8,
+     "paired_vs_base": "+3.3 (1.6)"
+    },
+    "gentle_c2.0": {
+     "returns_pct": 63.0,
+     "faults": 0,
+     "aborts": 36,
+     "longest": 7,
+     "min_table_distance_m": 0.056,
+     "residual_used": 1504,
+     "rallies3_pct": 14.2,
+     "paired_vs_base": "+7.3 (2.8)"
+    },
+    "gentle_c3.0": {
+     "returns_pct": 66.3,
+     "faults": 0,
+     "aborts": 44,
+     "longest": 8,
+     "min_table_distance_m": 0.086,
+     "residual_used": 1381,
+     "rallies3_pct": 19.3,
+     "paired_vs_base": "+10.0 (2.3)"
+    },
+    "gentle_c3.6": {
+     "returns_pct": 65.0,
+     "faults": 0,
+     "aborts": 41,
+     "longest": 8,
+     "min_table_distance_m": 0.078,
+     "residual_used": 1370,
+     "rallies3_pct": 19.9,
+     "paired_vs_base": "+7.7 (1.0)"
+    }
+   },
+   "summary": [
+    "Mean clean returns: 59.0 % over 8 cells",
+    "Paired change over 10 seeds x 8 cells: +6.7 points (SE 0.7, +9.3 SE) -> merge rule (paired, 2 SE): PASS"
+   ]
+  },
+  "s4_PA_full (residual, scope accepted)": {
+   "cells": {
+    "dm_c1.5": {
+     "returns_pct": 51.0,
+     "faults": 0,
+     "aborts": 13,
+     "longest": 6,
+     "min_table_distance_m": 0.063,
+     "residual_used": 1016,
+     "rallies3_pct": 9.4,
+     "paired_vs_base": "+3.0 (1.8)"
+    },
+    "dm_c2.0": {
+     "returns_pct": 55.7,
+     "faults": 0,
+     "aborts": 21,
+     "longest": 8,
+     "min_table_distance_m": 0.072,
+     "residual_used": 1257,
+     "rallies3_pct": 11.9,
+     "paired_vs_base": "+7.3 (2.3)"
+    },
+    "dm_c3.0": {
+     "returns_pct": 57.0,
+     "faults": 0,
+     "aborts": 31,
+     "longest": 8,
+     "min_table_distance_m": 0.056,
+     "residual_used": 1132,
+     "rallies3_pct": 12.3,
+     "paired_vs_base": "+10.7 (2.2)"
+    },
+    "dm_c3.6": {
+     "returns_pct": 52.7,
+     "faults": 0,
+     "aborts": 33,
+     "longest": 8,
+     "min_table_distance_m": 0.056,
+     "residual_used": 1093,
+     "rallies3_pct": 14.0,
+     "paired_vs_base": "+7.0 (3.2)"
+    },
+    "gentle_c1.5": {
+     "returns_pct": 65.3,
+     "faults": 0,
+     "aborts": 9,
+     "longest": 8,
+     "min_table_distance_m": 0.066,
+     "residual_used": 1353,
+     "rallies3_pct": 23.8,
+     "paired_vs_base": "+4.7 (2.2)"
+    },
+    "gentle_c2.0": {
+     "returns_pct": 64.0,
+     "faults": 0,
+     "aborts": 21,
+     "longest": 8,
+     "min_table_distance_m": 0.084,
+     "residual_used": 1464,
+     "rallies3_pct": 20.0,
+     "paired_vs_base": "+8.3 (1.9)"
+    },
+    "gentle_c3.0": {
+     "returns_pct": 64.7,
+     "faults": 0,
+     "aborts": 45,
+     "longest": 8,
+     "min_table_distance_m": 0.079,
+     "residual_used": 1389,
+     "rallies3_pct": 18.2,
+     "paired_vs_base": "+8.3 (3.0)"
+    },
+    "gentle_c3.6": {
+     "returns_pct": 62.0,
+     "faults": 0,
+     "aborts": 42,
+     "longest": 8,
+     "min_table_distance_m": 0.083,
+     "residual_used": 1237,
+     "rallies3_pct": 14.6,
+     "paired_vs_base": "+4.7 (2.1)"
+    }
+   },
+   "summary": [
+    "Mean clean returns: 59.1 % over 8 cells",
+    "Paired change over 10 seeds x 8 cells: +6.7 points (SE 1.2, +5.6 SE) -> merge rule (paired, 2 SE): PASS"
+   ]
+  },
+  "s4_fresh_base": {
+   "cells": {
+    "dm_c1.5": {
+     "returns_pct": 48.3,
+     "faults": 0,
+     "aborts": 12,
+     "longest": 5,
+     "min_table_distance_m": 0.07,
+     "residual_used": null,
+     "rallies3_pct": 6.4
+    },
+    "dm_c2.0": {
+     "returns_pct": 51.3,
+     "faults": 0,
+     "aborts": 22,
+     "longest": 7,
+     "min_table_distance_m": 0.073,
+     "residual_used": null,
+     "rallies3_pct": 6.4
+    },
+    "gentle_c1.5": {
+     "returns_pct": 53.7,
+     "faults": 0,
+     "aborts": 8,
+     "longest": 6,
+     "min_table_distance_m": 0.066,
+     "residual_used": null,
+     "rallies3_pct": 14.2
+    },
+    "gentle_c2.0": {
+     "returns_pct": 55.7,
+     "faults": 0,
+     "aborts": 22,
+     "longest": 6,
+     "min_table_distance_m": 0.069,
+     "residual_used": null,
+     "rallies3_pct": 13.3
+    }
+   },
+   "summary": [
+    "Mean clean returns: 52.2 % over 4 cells"
+   ]
+  },
+  "s4_fresh_P (residual, scope all)": {
+   "cells": {
+    "dm_c1.5": {
+     "returns_pct": 52.7,
+     "faults": 0,
+     "aborts": 8,
+     "longest": 8,
+     "min_table_distance_m": 0.063,
+     "residual_used": 1242,
+     "rallies3_pct": 8.4,
+     "paired_vs_base": "+4.3 (2.8)"
+    },
+    "dm_c2.0": {
+     "returns_pct": 54.7,
+     "faults": 0,
+     "aborts": 18,
+     "longest": 7,
+     "min_table_distance_m": 0.078,
+     "residual_used": 1398,
+     "rallies3_pct": 11.0,
+     "paired_vs_base": "+3.3 (1.6)"
+    },
+    "gentle_c1.5": {
+     "returns_pct": 59.7,
+     "faults": 0,
+     "aborts": 10,
+     "longest": 8,
+     "min_table_distance_m": 0.053,
+     "residual_used": 1441,
+     "rallies3_pct": 17.6,
+     "paired_vs_base": "+6.0 (2.2)"
+    },
+    "gentle_c2.0": {
+     "returns_pct": 65.7,
+     "faults": 0,
+     "aborts": 27,
+     "longest": 7,
+     "min_table_distance_m": 0.077,
+     "residual_used": 1624,
+     "rallies3_pct": 25.2,
+     "paired_vs_base": "+10.0 (3.3)"
+    }
+   },
+   "summary": [
+    "Mean clean returns: 58.2 % over 4 cells",
+    "Paired change over 10 seeds x 4 cells: +5.9 points (SE 1.4, +4.2 SE) -> merge rule (paired, 2 SE): PASS"
+   ]
+  },
+  "s3_E6_acc22 (robot settings R1 base: link 1.5, 45 ms, acc 22)": {
+   "cells": {
+    "dm_c1.5": {
+     "returns_pct": 39.3,
+     "faults": 0,
+     "aborts": 9,
+     "longest": 5,
+     "min_table_distance_m": 0.065,
+     "residual_used": null,
+     "rallies3_pct": 5.8,
+     "paired_vs_base": "+1.7 (3.1)"
+    },
+    "gentle_c1.5": {
+     "returns_pct": 54.7,
+     "faults": 0,
+     "aborts": 11,
+     "longest": 6,
+     "min_table_distance_m": 0.067,
+     "residual_used": null,
+     "rallies3_pct": 13.4,
+     "paired_vs_base": "+4.0 (1.5)"
+    }
+   },
+   "summary": [
+    "Mean clean returns: 47.0 % over 2 cells",
+    "Paired change over 10 seeds x 2 cells: +2.8 points (SE 1.9, +1.5 SE) -> merge rule (paired, 2 SE): PASS"
+   ]
+  },
+  "s4_R1_PA_free (R1 + residual accepted, its planning not charged)": {
+   "cells": {
+    "dm_c1.5": {
+     "returns_pct": 39.0,
+     "faults": 0,
+     "aborts": 9,
+     "longest": 7,
+     "min_table_distance_m": 0.058,
+     "residual_used": 501,
+     "rallies3_pct": 5.7,
+     "paired_vs_base": "-0.3 (2.6)"
+    },
+    "gentle_c1.5": {
+     "returns_pct": 53.3,
+     "faults": 0,
+     "aborts": 10,
+     "longest": 6,
+     "min_table_distance_m": 0.073,
+     "residual_used": 644,
+     "rallies3_pct": 13.1,
+     "paired_vs_base": "-1.3 (2.9)"
+    }
+   },
+   "summary": [
+    "Mean clean returns: 46.2 % over 2 cells",
+    "Paired change over 10 seeds x 2 cells: -0.8 points (SE 2.0, -0.4 SE) -> merge rule (paired, 2 SE): PASS"
+   ]
+  },
+  "s4_R1_PA_charged (R1 + residual accepted, budget 45+27.5 ms)": {
+   "cells": {
+    "dm_c1.5": {
+     "returns_pct": 32.7,
+     "faults": 0,
+     "aborts": 5,
+     "longest": 3,
+     "min_table_distance_m": 0.067,
+     "residual_used": 262,
+     "rallies3_pct": 2.4,
+     "paired_vs_base": "-6.7 (2.8)"
+    },
+    "gentle_c1.5": {
+     "returns_pct": 44.3,
+     "faults": 0,
+     "aborts": 14,
+     "longest": 6,
+     "min_table_distance_m": 0.069,
+     "residual_used": 362,
+     "rallies3_pct": 6.5,
+     "paired_vs_base": "-10.3 (2.3)"
+    }
+   },
+   "summary": [
+    "Mean clean returns: 38.5 % over 2 cells",
+    "Paired change over 10 seeds x 2 cells: -8.5 points (SE 2.0, -4.2 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE)"
+   ]
+  },
+  "s4_R1_P_charged (R1 + residual all, budget 45+41 ms)": {
+   "cells": {
+    "dm_c1.5": {
+     "returns_pct": 32.3,
+     "faults": 0,
+     "aborts": 13,
+     "longest": 4,
+     "min_table_distance_m": 0.079,
+     "residual_used": 313,
+     "rallies3_pct": 1.9,
+     "paired_vs_base": "-7.0 (4.1)"
+    },
+    "gentle_c1.5": {
+     "returns_pct": 44.3,
+     "faults": 0,
+     "aborts": 18,
+     "longest": 8,
+     "min_table_distance_m": 0.006,
+     "residual_used": 367,
+     "rallies3_pct": 6.1,
+     "paired_vs_base": "-10.3 (1.8)"
+    }
+   },
+   "summary": [
+    "Mean clean returns: 38.3 % over 2 cells",
+    "Paired change over 10 seeds x 2 cells: -8.7 points (SE 2.4, -3.6 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE)"
+   ]
+  },
+  "s4_PF_smoke (scope final, 3 seeds gentle 1.5, planning free)": {
+   "cells": {
+    "gentle_c1.5": {
+     "returns_pct": 52.2,
+     "faults": 0,
+     "aborts": 0,
+     "longest": 5,
+     "min_table_distance_m": 0.097,
+     "residual_used": 304,
+     "rallies3_pct": 11.4
+    }
+   },
+   "summary": [
+    "Mean clean returns: 52.2 % over 1 cells"
+   ]
+  }
+ },
+ "robot_path_dry_run": {
+  "note": "play_rally_robot returns --twin, link 1.5, budget 50 ms, 3 planner processes, real planning time (10 feeds each: noisy)",
+  "planner": {
+   "returns": "5/10",
+   "plan_ms": {
+    "p50": 18.8,
+    "p90": 46.9,
+    "first_plan_p50": 4.1,
+    "first_plan_p90": 28.3
+   }
+  },
+  "residual_accepted": {
+   "returns": "4/10",
+   "plan_ms": {
+    "p50": 16.1,
+    "p90": 40.2,
+    "first_plan_p50": 21.0,
+    "first_plan_p90": 31.6
+   }
+  }
+ }
+}

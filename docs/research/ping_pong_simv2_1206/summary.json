@@ -1,0 +1,3311 @@
+{
+ "stage0_body_check": {
+  "s0_base60_gentle_c1.0": {
+   "returned": 36,
+   "balls": 90,
+   "return_rate": 0.4,
+   "per_seed": {
+    "2": 0.4,
+    "7": 0.467,
+    "11": 0.333
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 4,
+   "planner_stats": {
+    "run-up: not enough time at this cap": 23248,
+    "re-plan refused: run-up": 1481,
+    "ball too fast": 389,
+    "exact: push no longer lands": 322,
+    "contact pose / push off at the exact pose": 322,
+    "no contact point in reach (ball path outside the window)": 285,
+    "re-planned": 258,
+    "no face / push lands it": 199,
+    "gate: out_of_reach": 196,
+    "gate: too_close_to_table": 115,
+    "re-plan refused: no face / push at this cap lands it": 92,
+    "planned": 70
+   },
+   "swing_read": null,
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 1.0,
+   "plan_vel_rad_s": 0.93
+  },
+  "s0_p1_attack": {
+   "returned": 59,
+   "balls": 90,
+   "return_rate": 0.656,
+   "per_seed": {
+    "2": 0.667,
+    "7": 0.667,
+    "11": 0.633
+   },
+   "faults": [],
+   "aborts": null,
+   "longest_rally": null,
+   "planner_stats": null,
+   "swing_read": null,
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": null,
+   "plan_vel_rad_s": null
+  },
+  "s0_p1_dm": {
+   "returned": 54,
+   "balls": 90,
+   "return_rate": 0.6,
+   "per_seed": {
+    "2": 0.467,
+    "7": 0.633,
+    "11": 0.7
+   },
+   "faults": [],
+   "aborts": null,
+   "longest_rally": null,
+   "planner_stats": null,
+   "swing_read": null,
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": null,
+   "plan_vel_rad_s": null
+  },
+  "s0_p2_dm_c1.0": {
+   "returned": 42,
+   "balls": 90,
+   "return_rate": 0.467,
+   "per_seed": {
+    "2": 0.4,
+    "7": 0.567,
+    "11": 0.433
+   },
+   "faults": [],
+   "aborts": {
+    "too_close_to_table": 1
+   },
+   "longest_rally": 5,
+   "planner_stats": {
+    "run-up: not enough time at this cap": 9639,
+    "re-plan refused: run-up": 433,
+    "no contact point in reach (ball path outside the window)": 321,
+    "no face / push lands it": 199,
+    "gate: too_close_to_table": 183,
+    "ball too fast": 105,
+    "re-planned": 103,
+    "exact: push no longer lands": 78,
+    "contact pose / push off at the exact pose": 78,
+    "re-plan refused: no face / push at this cap lands it": 77,
+    "planned": 50,
+    "re-plan refused: no contact point in reach (ball path out": 41
+   },
+   "swing_read": null,
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 1.0,
+   "plan_vel_rad_s": 0.93
+  },
+  "s0_p2_gentle_c0.3": {
+   "returned": 18,
+   "balls": 90,
+   "return_rate": 0.2,
+   "per_seed": {
+    "2": 0.233,
+    "7": 0.267,
+    "11": 0.1
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 3,
+   "planner_stats": {
+    "no face / push lands it": 1744,
+    "no contact point in reach (ball path outside the window)": 529,
+    "ball too fast": 37,
+    "no bounce on our half predicted": 17
+   },
+   "swing_read": null,
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 0.3,
+   "plan_vel_rad_s": 0.279
+  },
+  "s0_p2_gentle_c1.0_10seeds": {
+   "returned": 166,
+   "balls": 300,
+   "return_rate": 0.553,
+   "per_seed": {
+    "2": 0.667,
+    "7": 0.633,
+    "11": 0.367,
+    "3": 0.667,
+    "5": 0.333,
+    "13": 0.533,
+    "17": 0.767,
+    "19": 0.433,
+    "23": 0.567,
+    "29": 0.567
+   },
+   "faults": [],
+   "aborts": {
+    "too_close_to_table": 12
+   },
+   "longest_rally": 8,
+   "planner_stats": {
+    "run-up: not enough time at this cap": 33892,
+    "re-plan refused: run-up": 1414,
+    "re-planned": 772,
+    "no contact point in reach (ball path outside the window)": 764,
+    "gate: too_close_to_table": 749,
+    "no face / push lands it": 379,
+    "exact: push no longer lands": 221,
+    "contact pose / push off at the exact pose": 221,
+    "planned": 207,
+    "ball too fast": 207,
+    "re-plan refused: no face / push at this cap lands it": 79,
+    "no bounce on our half predicted": 51
+   },
+   "swing_read": null,
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 1.0,
+   "plan_vel_rad_s": 0.93
+  }
+ },
+ "stage4_swing_read_matrix": {
+  "base_dm_c0.3": {
+   "returned": 24,
+   "balls": 90,
+   "return_rate": 0.267,
+   "per_seed": {
+    "2": 0.267,
+    "7": 0.267,
+    "11": 0.267
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 3,
+   "planner_stats": {
+    "no face / push lands it": 1572,
+    "no contact point in reach (ball path outside the window)": 621,
+    "ball too fast": 97,
+    "no bounce on our half predicted": 31,
+    "run-up: not enough time at this cap": 9
+   },
+   "swing_read": null,
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 0.3,
+   "plan_vel_rad_s": 0.279
+  },
+  "base_dm_c0.6": {
+   "returned": 25,
+   "balls": 90,
+   "return_rate": 0.278,
+   "per_seed": {
+    "2": 0.267,
+    "7": 0.267,
+    "11": 0.3
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 3,
+   "planner_stats": {
+    "run-up: not enough time at this cap": 1636,
+    "no face / push lands it": 1238,
+    "no contact point in reach (ball path outside the window)": 606,
+    "ball too fast": 152,
+    "exact: push no longer lands": 38,
+    "contact pose / push off at the exact pose": 38,
+    "re-plan refused: run-up": 33,
+    "no bounce on our half predicted": 16,
+    "planned": 5,
+    "re-plan refused: no face / push at this cap lands it": 4,
+    "re-plan refused: contact pose / push off at the exact pos": 2,
+    "gate: too_close_to_table": 1
+   },
+   "swing_read": null,
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 0.6,
+   "plan_vel_rad_s": 0.558
+  },
+  "base_dm_c1.0": {
+   "returned": 42,
+   "balls": 90,
+   "return_rate": 0.467,
+   "per_seed": {
+    "2": 0.4,
+    "7": 0.567,
+    "11": 0.433
+   },
+   "faults": [],
+   "aborts": {
+    "too_close_to_table": 1
+   },
+   "longest_rally": 5,
+   "planner_stats": {
+    "run-up: not enough time at this cap": 9639,
+    "re-plan refused: run-up": 433,
+    "no contact point in reach (ball path outside the window)": 321,
+    "no face / push lands it": 199,
+    "gate: too_close_to_table": 183,
+    "ball too fast": 105,
+    "re-planned": 103,
+    "exact: push no longer lands": 78,
+    "contact pose / push off at the exact pose": 78,
+    "re-plan refused: no face / push at this cap lands it": 77,
+    "planned": 50,
+    "re-plan refused: no contact point in reach (ball path out": 41
+   },
+   "swing_read": null,
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 1.0,
+   "plan_vel_rad_s": 0.93
+  },
+  "base_gentle_c0.3": {
+   "returned": 18,
+   "balls": 90,
+   "return_rate": 0.2,
+   "per_seed": {
+    "2": 0.233,
+    "7": 0.267,
+    "11": 0.1
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 3,
+   "planner_stats": {
+    "no face / push lands it": 1744,
+    "no contact point in reach (ball path outside the window)": 529,
+    "ball too fast": 37,
+    "no bounce on our half predicted": 17
+   },
+   "swing_read": null,
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 0.3,
+   "plan_vel_rad_s": 0.279
+  },
+  "base_gentle_c0.6": {
+   "returned": 19,
+   "balls": 90,
+   "return_rate": 0.211,
+   "per_seed": {
+    "2": 0.3,
+    "7": 0.233,
+    "11": 0.1
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 3,
+   "planner_stats": {
+    "no face / push lands it": 1457,
+    "run-up: not enough time at this cap": 776,
+    "no contact point in reach (ball path outside the window)": 524,
+    "re-plan refused: no face / push at this cap lands it": 55,
+    "ball too fast": 45,
+    "re-plan refused: run-up": 36,
+    "no bounce on our half predicted": 26,
+    "exact: push no longer lands": 16,
+    "contact pose / push off at the exact pose": 16,
+    "planned": 9,
+    "gate: too_close_to_table": 2,
+    "re-planned": 1
+   },
+   "swing_read": null,
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 0.6,
+   "plan_vel_rad_s": 0.558
+  },
+  "base_gentle_c1.0": {
+   "returned": 50,
+   "balls": 90,
+   "return_rate": 0.556,
+   "per_seed": {
+    "2": 0.667,
+    "7": 0.633,
+    "11": 0.367
+   },
+   "faults": [],
+   "aborts": {
+    "too_close_to_table": 2
+   },
+   "longest_rally": 5,
+   "planner_stats": {
+    "run-up: not enough time at this cap": 10337,
+    "re-plan refused: run-up": 463,
+    "re-planned": 236,
+    "gate: too_close_to_table": 226,
+    "no contact point in reach (ball path outside the window)": 185,
+    "no face / push lands it": 111,
+    "ball too fast": 78,
+    "exact: push no longer lands": 73,
+    "contact pose / push off at the exact pose": 73,
+    "planned": 64,
+    "no bounce on our half predicted": 19,
+    "re-plan refused: no face / push at this cap lands it": 16
+   },
+   "swing_read": null,
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 1.0,
+   "plan_vel_rad_s": 0.93
+  },
+  "oracle_dm_c1.0": {
+   "returned": 51,
+   "balls": 90,
+   "return_rate": 0.567,
+   "per_seed": {
+    "2": 0.567,
+    "7": 0.6,
+    "11": 0.533
+   },
+   "faults": [],
+   "aborts": {
+    "too_close_to_table": 1
+   },
+   "longest_rally": 6,
+   "planner_stats": {
+    "run-up: not enough time at this cap": 8300,
+    "re-plan refused: run-up": 452,
+    "gate: too_close_to_table": 285,
+    "no contact point in reach (ball path outside the window)": 285,
+    "no face / push lands it": 214,
+    "re-planned": 175,
+    "ball too fast": 128,
+    "re-plan refused: no face / push at this cap lands it": 122,
+    "exact: push no longer lands": 83,
+    "contact pose / push off at the exact pose": 83,
+    "planned": 59,
+    "re-plan refused: no contact point in reach (ball path out": 48
+   },
+   "swing_read": {
+    "reads": 91,
+    "stats": {
+     "no early plan: run-up: not enough time at this cap": 22,
+     "early plan": 43,
+     "no early plan: ball too fast ": 11,
+     "no early plan: no face / push at this cap lands it": 6,
+     "no early plan: no bounce on our half predicted": 2,
+     "no early plan: no contact point in reach ": 1,
+     "no early plan: gate: paddle 17 cm over the table ": 1,
+     "early plan stopped: ball too fast": 1
+    },
+    "contact_err_cm_med": 0.0,
+    "vel_err_ms_med": 0.0,
+    "t_c_err_ms_med_abs": 0.0,
+    "spin_acc": 1.0
+   },
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 1.0,
+   "plan_vel_rad_s": 0.93
+  },
+  "oracle_gentle_c0.6": {
+   "returned": 20,
+   "balls": 90,
+   "return_rate": 0.222,
+   "per_seed": {
+    "2": 0.3,
+    "7": 0.267,
+    "11": 0.1
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 3,
+   "planner_stats": {
+    "no face / push lands it": 1523,
+    "run-up: not enough time at this cap": 857,
+    "no contact point in reach (ball path outside the window)": 513,
+    "re-plan refused: no face / push at this cap lands it": 54,
+    "re-plan refused: run-up": 49,
+    "ball too fast": 46,
+    "no bounce on our half predicted": 35,
+    "exact: push no longer lands": 11,
+    "contact pose / push off at the exact pose": 11,
+    "planned": 10,
+    "re-planned": 3,
+    "gate: too_close_to_table": 3
+   },
+   "swing_read": {
+    "reads": 90,
+    "stats": {
+     "no early plan: no face / push at this cap lands it": 75,
+     "no early plan: no bounce on our half predicted": 8,
+     "early plan": 1,
+     "no early plan: run-up: not enough time at this cap": 2,
+     "no early plan: ball too fast ": 1
+    },
+    "contact_err_cm_med": 0.0,
+    "vel_err_ms_med": 0.0,
+    "t_c_err_ms_med_abs": 0.0,
+    "spin_acc": 1.0
+   },
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 0.6,
+   "plan_vel_rad_s": 0.558
+  },
+  "oracle_gentle_c1.0": {
+   "returned": 49,
+   "balls": 90,
+   "return_rate": 0.544,
+   "per_seed": {
+    "2": 0.633,
+    "7": 0.533,
+    "11": 0.467
+   },
+   "faults": [],
+   "aborts": {
+    "too_close_to_table": 7
+   },
+   "longest_rally": 4,
+   "planner_stats": {
+    "run-up: not enough time at this cap": 9594,
+    "re-plan refused: run-up": 544,
+    "re-planned": 316,
+    "gate: too_close_to_table": 315,
+    "no contact point in reach (ball path outside the window)": 226,
+    "no face / push lands it": 82,
+    "planned": 75,
+    "exact: push no longer lands": 69,
+    "contact pose / push off at the exact pose": 69,
+    "re-plan refused: no contact point in reach (ball path out": 28,
+    "re-plan refused: no face / push at this cap lands it": 25,
+    "ball too fast": 22
+   },
+   "swing_read": {
+    "reads": 94,
+    "stats": {
+     "early plan": 59,
+     "no early plan: run-up: not enough time at this cap": 23,
+     "no early plan: gate: paddle 17 cm over the table ": 4,
+     "no early plan: contact pose / push off at the exact pos": 1,
+     "no early plan: no bounce on our half predicted": 1,
+     "no early plan: no face / push at this cap lands it": 2,
+     "no early plan: ball too fast ": 1
+    },
+    "contact_err_cm_med": 0.0,
+    "vel_err_ms_med": 0.0,
+    "t_c_err_ms_med_abs": 0.0,
+    "spin_acc": 1.0
+   },
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 1.0,
+   "plan_vel_rad_s": 0.93
+  },
+  "read_stereo_up_dm_c0.3": {
+   "returned": 24,
+   "balls": 90,
+   "return_rate": 0.267,
+   "per_seed": {
+    "2": 0.267,
+    "7": 0.267,
+    "11": 0.267
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 3,
+   "planner_stats": {
+    "no face / push lands it": 1612,
+    "no contact point in reach (ball path outside the window)": 617,
+    "run-up: not enough time at this cap": 119,
+    "ball too fast": 104,
+    "no bounce on our half predicted": 39,
+    "re-plan refused: no face / push at this cap lands it": 22,
+    "exact: push no longer lands": 2,
+    "contact pose / push off at the exact pose": 2,
+    "planned": 2,
+    "re-plan refused: no bounce on our half predicted": 2,
+    "re-plan refused: no contact point in reach (ball path out": 2
+   },
+   "swing_read": {
+    "reads": 91,
+    "stats": {
+     "no early plan: no face / push at this cap lands it": 49,
+     "no early plan: ball too fast ": 7,
+     "no early plan: run-up: not enough time at this cap": 22,
+     "no early plan: no bounce on our half predicted": 8,
+     "no early plan: no contact point in reach ": 1,
+     "no early plan: contact pose / push off at the exact pos": 1,
+     "early plan": 2
+    },
+    "contact_err_cm_med": 5.1,
+    "vel_err_ms_med": 0.57,
+    "t_c_err_ms_med_abs": 4.3,
+    "spin_acc": 0.6703296703296703
+   },
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 0.3,
+   "plan_vel_rad_s": 0.279
+  },
+  "read_stereo_up_dm_c0.6": {
+   "returned": 24,
+   "balls": 90,
+   "return_rate": 0.267,
+   "per_seed": {
+    "2": 0.3,
+    "7": 0.233,
+    "11": 0.267
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 4,
+   "planner_stats": {
+    "run-up: not enough time at this cap": 1819,
+    "no face / push lands it": 1142,
+    "no contact point in reach (ball path outside the window)": 542,
+    "re-plan refused: no face / push at this cap lands it": 236,
+    "re-plan refused: run-up": 120,
+    "ball too fast": 100,
+    "exact: push no longer lands": 36,
+    "contact pose / push off at the exact pose": 36,
+    "planned": 31,
+    "no bounce on our half predicted": 31,
+    "re-plan refused: no contact point in reach (ball path out": 25,
+    "re-plan refused: contact pose / push off at the exact pos": 12
+   },
+   "swing_read": {
+    "reads": 91,
+    "stats": {
+     "no early plan: no face / push at this cap lands it": 25,
+     "no early plan: run-up: not enough time at this cap": 21,
+     "no early plan: ball too fast ": 7,
+     "no early plan: no bounce on our half predicted": 7,
+     "early plan": 27,
+     "no early plan: no contact point in reach ": 2,
+     "early plan stopped: ball too fast": 1
+    },
+    "contact_err_cm_med": 5.1,
+    "vel_err_ms_med": 0.57,
+    "t_c_err_ms_med_abs": 4.3,
+    "spin_acc": 0.6703296703296703
+   },
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 0.6,
+   "plan_vel_rad_s": 0.558
+  },
+  "read_stereo_up_dm_c1.0": {
+   "returned": 45,
+   "balls": 90,
+   "return_rate": 0.5,
+   "per_seed": {
+    "2": 0.6,
+    "7": 0.4,
+    "11": 0.5
+   },
+   "faults": [],
+   "aborts": {
+    "too_close_to_table": 3
+   },
+   "longest_rally": 5,
+   "planner_stats": {
+    "run-up: not enough time at this cap": 9073,
+    "re-plan refused: run-up": 510,
+    "no face / push lands it": 199,
+    "no contact point in reach (ball path outside the window)": 190,
+    "re-planned": 182,
+    "gate: too_close_to_table": 167,
+    "ball too fast": 159,
+    "re-plan refused: no face / push at this cap lands it": 117,
+    "exact: push no longer lands": 84,
+    "contact pose / push off at the exact pose": 84,
+    "planned": 66,
+    "re-plan refused: no contact point in reach (ball path out": 31
+   },
+   "swing_read": {
+    "reads": 93,
+    "stats": {
+     "early plan": 47,
+     "no early plan: run-up: not enough time at this cap": 26,
+     "no early plan: ball too fast ": 7,
+     "no early plan: no face / push at this cap lands it": 6,
+     "early plan stopped: ball too fast": 4,
+     "no early plan: gate: paddle 17 cm over the table ": 1,
+     "no early plan: no contact point in reach ": 1,
+     "no early plan: no bounce on our half predicted": 1
+    },
+    "contact_err_cm_med": 5.3,
+    "vel_err_ms_med": 0.57,
+    "t_c_err_ms_med_abs": 4.3,
+    "spin_acc": 0.6666666666666666
+   },
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 1.0,
+   "plan_vel_rad_s": 0.93
+  },
+  "read_stereo_up_gentle_c0.3": {
+   "returned": 18,
+   "balls": 90,
+   "return_rate": 0.2,
+   "per_seed": {
+    "2": 0.233,
+    "7": 0.267,
+    "11": 0.1
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 3,
+   "planner_stats": {
+    "no face / push lands it": 1822,
+    "no contact point in reach (ball path outside the window)": 534,
+    "ball too fast": 38,
+    "no bounce on our half predicted": 21
+   },
+   "swing_read": {
+    "reads": 90,
+    "stats": {
+     "no early plan: no face / push at this cap lands it": 78,
+     "no early plan: ball too fast ": 1,
+     "no early plan: no contact point in reach ": 5,
+     "no early plan: no bounce on our half predicted": 4
+    },
+    "contact_err_cm_med": 5.85,
+    "vel_err_ms_med": 0.495,
+    "t_c_err_ms_med_abs": 4.5,
+    "spin_acc": 0.7666666666666667
+   },
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 0.3,
+   "plan_vel_rad_s": 0.279
+  },
+  "read_stereo_up_gentle_c0.6": {
+   "returned": 21,
+   "balls": 90,
+   "return_rate": 0.233,
+   "per_seed": {
+    "2": 0.3,
+    "7": 0.233,
+    "11": 0.167
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 3,
+   "planner_stats": {
+    "no face / push lands it": 1462,
+    "run-up: not enough time at this cap": 912,
+    "no contact point in reach (ball path outside the window)": 484,
+    "re-plan refused: no face / push at this cap lands it": 124,
+    "ball too fast": 66,
+    "no bounce on our half predicted": 32,
+    "re-plan refused: run-up": 32,
+    "exact: push no longer lands": 20,
+    "contact pose / push off at the exact pose": 20,
+    "planned": 14,
+    "re-plan refused: no bounce on our half predicted": 4,
+    "re-planned": 3
+   },
+   "swing_read": {
+    "reads": 90,
+    "stats": {
+     "no early plan: no face / push at this cap lands it": 66,
+     "no early plan: run-up: not enough time at this cap": 6,
+     "no early plan: ball too fast ": 1,
+     "no early plan: no contact point in reach ": 4,
+     "no early plan: no bounce on our half predicted": 5,
+     "early plan": 5,
+     "no early plan: contact pose / push off at the exact pos": 1
+    },
+    "contact_err_cm_med": 5.85,
+    "vel_err_ms_med": 0.495,
+    "t_c_err_ms_med_abs": 4.5,
+    "spin_acc": 0.7666666666666667
+   },
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 0.6,
+   "plan_vel_rad_s": 0.558
+  },
+  "read_stereo_up_gentle_c1.0": {
+   "returned": 48,
+   "balls": 90,
+   "return_rate": 0.533,
+   "per_seed": {
+    "2": 0.6,
+    "7": 0.567,
+    "11": 0.433
+   },
+   "faults": [],
+   "aborts": {
+    "too_close_to_table": 5
+   },
+   "longest_rally": 7,
+   "planner_stats": {
+    "run-up: not enough time at this cap": 10289,
+    "re-plan refused: run-up": 542,
+    "re-planned": 230,
+    "gate: too_close_to_table": 226,
+    "no contact point in reach (ball path outside the window)": 179,
+    "no face / push lands it": 133,
+    "exact: push no longer lands": 70,
+    "contact pose / push off at the exact pose": 70,
+    "planned": 69,
+    "re-plan refused: no face / push at this cap lands it": 57,
+    "re-plan refused: no contact point in reach (ball path out": 32,
+    "ball too fast": 28
+   },
+   "swing_read": {
+    "reads": 91,
+    "stats": {
+     "early plan": 46,
+     "no early plan: no face / push at this cap lands it": 7,
+     "no early plan: run-up: not enough time at this cap": 26,
+     "no early plan: ball too fast ": 1,
+     "no early plan: no contact point in reach ": 5,
+     "no early plan: gate: paddle 17 cm over the table ": 1,
+     "no early plan: no bounce on our half predicted": 1,
+     "early plan stopped: ball too fast": 1
+    },
+    "contact_err_cm_med": 5.8,
+    "vel_err_ms_med": 0.49,
+    "t_c_err_ms_med_abs": 4.5,
+    "spin_acc": 0.7692307692307693
+   },
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 1.0,
+   "plan_vel_rad_s": 0.93
+  }
+ },
+ "stage5_shape_matrix": {
+  "human_dm_c0.3": {
+   "returned": 24,
+   "balls": 90,
+   "return_rate": 0.267,
+   "per_seed": {
+    "2": 0.267,
+    "7": 0.267,
+    "11": 0.267
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 3,
+   "planner_stats": {
+    "no face / push lands it": 1572,
+    "no contact point in reach (ball path outside the window)": 621,
+    "ball too fast": 97,
+    "no bounce on our half predicted": 31,
+    "shape: no time to stage at the shaped backswing": 9,
+    "run-up: not enough time at this cap": 9
+   },
+   "swing_read": null,
+   "shape": {
+    "kind": "human",
+    "travel": 2.0,
+    "pose_refusals": {},
+    "plans": {
+     "shape: no time to stage at the shaped backswing": 9
+    }
+   },
+   "blade_path": null,
+   "command_cap_rad_s": 0.3,
+   "plan_vel_rad_s": 0.279
+  },
+  "human_dm_c1.0": {
+   "returned": 45,
+   "balls": 90,
+   "return_rate": 0.5,
+   "per_seed": {
+    "2": 0.5,
+    "7": 0.567,
+    "11": 0.433
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 5,
+   "planner_stats": {
+    "run-up: not enough time at this cap": 9298,
+    "shape: no time to stage at the shaped backswing": 8979,
+    "no contact point in reach (ball path outside the window)": 417,
+    "shape: no backswing within the limits": 381,
+    "shape: follow-through": 342,
+    "re-plan refused: run-up": 336,
+    "no face / push lands it": 233,
+    "shape gate: too_close_to_table": 215,
+    "gate: too_close_to_table": 211,
+    "re-planned": 147,
+    "shaped stroke": 127,
+    "re-plan refused: no face / push at this cap lands it": 89
+   },
+   "swing_read": null,
+   "shape": {
+    "kind": "human",
+    "travel": 2.0,
+    "pose_refusals": {
+     "gate": 352,
+     "body": 615
+    },
+    "plans": {
+     "shape: no time to stage at the shaped backswing": 8979,
+     "shape: no backswing within the limits": 381,
+     "shape: follow-through": 342,
+     "shape gate: too_close_to_table": 215,
+     "straight stroke (shape fell back)": 66,
+     "shaped stroke": 127
+    }
+   },
+   "blade_path": {
+    "note": "deg between the blade's path 0.12 s before / after contact and the human backswing / follow-through (stroke frame)",
+    "all": {
+     "n": 193,
+     "back_deg_med": 12.5,
+     "follow_deg_med": 14.4
+    },
+    "shaped": {
+     "n": 127,
+     "back_deg_med": 10.9,
+     "follow_deg_med": 12.2
+    },
+    "straight": {
+     "n": 66,
+     "back_deg_med": 20.7,
+     "follow_deg_med": 24.1
+    }
+   },
+   "command_cap_rad_s": 1.0,
+   "plan_vel_rad_s": 0.93
+  },
+  "human_gentle_c0.3": {
+   "returned": 18,
+   "balls": 90,
+   "return_rate": 0.2,
+   "per_seed": {
+    "2": 0.233,
+    "7": 0.267,
+    "11": 0.1
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 3,
+   "planner_stats": {
+    "no face / push lands it": 1744,
+    "no contact point in reach (ball path outside the window)": 529,
+    "ball too fast": 37,
+    "no bounce on our half predicted": 17
+   },
+   "swing_read": null,
+   "shape": {
+    "kind": "human",
+    "travel": 2.0,
+    "pose_refusals": {},
+    "plans": {}
+   },
+   "blade_path": null,
+   "command_cap_rad_s": 0.3,
+   "plan_vel_rad_s": 0.279
+  },
+  "human_gentle_c1.0": {
+   "returned": 49,
+   "balls": 90,
+   "return_rate": 0.544,
+   "per_seed": {
+    "2": 0.667,
+    "7": 0.5,
+    "11": 0.467
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 8,
+   "planner_stats": {
+    "run-up: not enough time at this cap": 11089,
+    "shape: no time to stage at the shaped backswing": 10874,
+    "re-plan refused: run-up": 544,
+    "shape: follow-through": 437,
+    "shape: no backswing within the limits": 284,
+    "shape gate: too_close_to_table": 267,
+    "re-planned": 233,
+    "gate: too_close_to_table": 203,
+    "no contact point in reach (ball path outside the window)": 186,
+    "shaped stroke": 170,
+    "straight stroke (shape fell back)": 133,
+    "no face / push lands it": 125
+   },
+   "swing_read": null,
+   "shape": {
+    "kind": "human",
+    "travel": 2.0,
+    "pose_refusals": {
+     "body": 520,
+     "gate": 172
+    },
+    "plans": {
+     "shape: no time to stage at the shaped backswing": 10874,
+     "shape: follow-through": 437,
+     "shaped stroke": 170,
+     "shape gate: too_close_to_table": 267,
+     "straight stroke (shape fell back)": 133,
+     "shape: no backswing within the limits": 284
+    }
+   },
+   "blade_path": {
+    "note": "deg between the blade's path 0.12 s before / after contact and the human backswing / follow-through (stroke frame)",
+    "all": {
+     "n": 303,
+     "back_deg_med": 13.2,
+     "follow_deg_med": 14.5
+    },
+    "shaped": {
+     "n": 170,
+     "back_deg_med": 10.0,
+     "follow_deg_med": 11.1
+    },
+    "straight": {
+     "n": 133,
+     "back_deg_med": 20.1,
+     "follow_deg_med": 25.8
+    }
+   },
+   "command_cap_rad_s": 1.0,
+   "plan_vel_rad_s": 0.93
+  },
+  "straight_dm_c0.3": {
+   "returned": 24,
+   "balls": 90,
+   "return_rate": 0.267,
+   "per_seed": {
+    "2": 0.267,
+    "7": 0.267,
+    "11": 0.267
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 3,
+   "planner_stats": {
+    "no face / push lands it": 1572,
+    "no contact point in reach (ball path outside the window)": 621,
+    "ball too fast": 97,
+    "no bounce on our half predicted": 31,
+    "run-up: not enough time at this cap": 9
+   },
+   "swing_read": null,
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 0.3,
+   "plan_vel_rad_s": 0.279
+  },
+  "straight_dm_c1.0": {
+   "returned": 42,
+   "balls": 90,
+   "return_rate": 0.467,
+   "per_seed": {
+    "2": 0.4,
+    "7": 0.567,
+    "11": 0.433
+   },
+   "faults": [],
+   "aborts": {
+    "too_close_to_table": 1
+   },
+   "longest_rally": 5,
+   "planner_stats": {
+    "run-up: not enough time at this cap": 9639,
+    "re-plan refused: run-up": 433,
+    "no contact point in reach (ball path outside the window)": 321,
+    "no face / push lands it": 199,
+    "gate: too_close_to_table": 183,
+    "ball too fast": 105,
+    "re-planned": 103,
+    "exact: push no longer lands": 78,
+    "contact pose / push off at the exact pose": 78,
+    "re-plan refused: no face / push at this cap lands it": 77,
+    "planned": 50,
+    "re-plan refused: no contact point in reach (ball path out": 41
+   },
+   "swing_read": null,
+   "shape": null,
+   "blade_path": {
+    "note": "deg between the blade's path 0.12 s before / after contact and the human backswing / follow-through (stroke frame)",
+    "all": {
+     "n": 153,
+     "back_deg_med": 21.3,
+     "follow_deg_med": 25.5
+    },
+    "shaped": {
+     "n": 0,
+     "back_deg_med": null,
+     "follow_deg_med": null
+    },
+    "straight": {
+     "n": 153,
+     "back_deg_med": 21.3,
+     "follow_deg_med": 25.5
+    }
+   },
+   "command_cap_rad_s": 1.0,
+   "plan_vel_rad_s": 0.93
+  },
+  "straight_gentle_c0.3": {
+   "returned": 18,
+   "balls": 90,
+   "return_rate": 0.2,
+   "per_seed": {
+    "2": 0.233,
+    "7": 0.267,
+    "11": 0.1
+   },
+   "faults": [],
+   "aborts": {},
+   "longest_rally": 3,
+   "planner_stats": {
+    "no face / push lands it": 1744,
+    "no contact point in reach (ball path outside the window)": 529,
+    "ball too fast": 37,
+    "no bounce on our half predicted": 17
+   },
+   "swing_read": null,
+   "shape": null,
+   "blade_path": null,
+   "command_cap_rad_s": 0.3,
+   "plan_vel_rad_s": 0.279
+  },
+  "straight_gentle_c1.0": {
+   "returned": 50,
+   "balls": 90,
+   "return_rate": 0.556,
+   "per_seed": {
+    "2": 0.667,
+    "7": 0.633,
+    "11": 0.367
+   },
+   "faults": [],
+   "aborts": {
+    "too_close_to_table": 2
+   },
+   "longest_rally": 5,
+   "planner_stats": {
+    "run-up: not enough time at this cap": 10337,
+    "re-plan refused: run-up": 463,
+    "re-planned": 236,
+    "gate: too_close_to_table": 226,
+    "no contact point in reach (ball path outside the window)": 185,
+    "no face / push lands it": 111,
+    "ball too fast": 78,
+    "exact: push no longer lands": 73,
+    "contact pose / push off at the exact pose": 73,
+    "planned": 64,
+    "no bounce on our half predicted": 19,
+    "re-plan refused: no face / push at this cap lands it": 16
+   },
+   "swing_read": null,
+   "shape": null,
+   "blade_path": {
+    "note": "deg between the blade's path 0.12 s before / after contact and the human backswing / follow-through (stroke frame)",
+    "all": {
+     "n": 300,
+     "back_deg_med": 19.5,
+     "follow_deg_med": 25.8
+    },
+    "shaped": {
+     "n": 0,
+     "back_deg_med": null,
+     "follow_deg_med": null
+    },
+    "straight": {
+     "n": 300,
+     "back_deg_med": 19.5,
+     "follow_deg_med": 25.8
+    }
+   },
+   "command_cap_rad_s": 1.0,
+   "plan_vel_rad_s": 0.93
+  }
+ },
+ "stage4_reader_synthetic_heldout": {
+  "reader_stereo_up_eval": {
+   "view": "stereo_up",
+   "data": "out/ping_pong/simv2/reader/data.npz",
+   "train_players": 400,
+   "heldout": {
+    "n": 14634,
+    "land_cm_med": 27.848947525024414,
+    "land_cm_p90": 55.23612976074219,
+    "land_y_cm_med": 9.699087142944336,
+    "land_x_cm_med": 21.66401481628418,
+    "azimuth_deg_med": 1.6519203186035156,
+    "speed_ms_med": 0.3972783088684082,
+    "contact_cm_med": 7.377763271331787,
+    "tau_ms_med": 5.229305267333984,
+    "spin_acc": 0.7068470684706847
+   },
+   "baseline_mean": {
+    "n": 14634,
+    "land_cm_med": 48.55376434326172,
+    "land_cm_p90": 69.70655059814453,
+    "land_y_cm_med": 34.9248046875,
+    "land_x_cm_med": 27.647668838500977,
+    "azimuth_deg_med": 9.04025936126709,
+    "speed_ms_med": 0.6002364158630371,
+    "contact_cm_med": 50.62389373779297,
+    "tau_ms_med": 33.31978988647461
+   },
+   "by_time": {
+    "75-100 ms before": {
+     "n": 4424,
+     "land_cm_med": 30.950218200683594,
+     "land_cm_p90": 58.43284606933594,
+     "land_y_cm_med": 12.40817928314209,
+     "land_x_cm_med": 22.813732147216797,
+     "azimuth_deg_med": 2.32816743850708,
+     "speed_ms_med": 0.41838574409484863,
+     "contact_cm_med": 8.539085388183594,
+     "tau_ms_med": 5.605422019958496,
+     "spin_acc": 0.6304249547920434
+    },
+    "0-60 ms before": {
+     "n": 6584,
+     "land_cm_med": 27.019241333007812,
+     "land_cm_p90": 54.14798355102539,
+     "land_y_cm_med": 9.224366188049316,
+     "land_x_cm_med": 21.42644500732422,
+     "azimuth_deg_med": 1.5368239879608154,
+     "speed_ms_med": 0.39908885955810547,
+     "contact_cm_med": 7.048286437988281,
+     "tau_ms_med": 5.379908561706543,
+     "spin_acc": 0.7273693803159174
+    },
+    "after contact (<1 frame)": {
+     "n": 3626,
+     "land_cm_med": 25.06081199645996,
+     "land_cm_p90": 52.26970291137695,
+     "land_y_cm_med": 8.147910118103027,
+     "land_x_cm_med": 20.541227340698242,
+     "azimuth_deg_med": 1.3052890300750732,
+     "speed_ms_med": 0.37335658073425293,
+     "contact_cm_med": 6.771852016448975,
+     "tau_ms_med": 4.444089889526367,
+     "spin_acc": 0.7628240485383343
+    }
+   },
+   "by_kind": {
+    "gentle": {
+     "n": 3519,
+     "land_cm_med": 25.593814849853516,
+     "land_cm_p90": 53.67140197753906,
+     "land_y_cm_med": 8.539048194885254,
+     "land_x_cm_med": 20.85934829711914,
+     "azimuth_deg_med": 1.5189380645751953,
+     "speed_ms_med": 0.3655252456665039,
+     "contact_cm_med": 6.880349636077881,
+     "tau_ms_med": 5.558833599090576,
+     "spin_acc": 0.6541631145211708
+    },
+    "topspin_drive": {
+     "n": 2931,
+     "land_cm_med": 26.09526824951172,
+     "land_cm_p90": 52.0599365234375,
+     "land_y_cm_med": 8.714692115783691,
+     "land_x_cm_med": 21.336305618286133,
+     "azimuth_deg_med": 1.6597132682800293,
+     "speed_ms_med": 0.3075981140136719,
+     "contact_cm_med": 7.709949493408203,
+     "tau_ms_med": 4.9750590324401855,
+     "spin_acc": 0.9583759808938929
+    },
+    "backspin_push": {
+     "n": 2277,
+     "land_cm_med": 26.607873916625977,
+     "land_cm_p90": 54.63069534301758,
+     "land_y_cm_med": 9.144028663635254,
+     "land_x_cm_med": 21.462928771972656,
+     "azimuth_deg_med": 1.704193115234375,
+     "speed_ms_med": 0.3773508071899414,
+     "contact_cm_med": 7.795070171356201,
+     "tau_ms_med": 5.746039390563965,
+     "spin_acc": 0.8067632850241546
+    },
+    "sidespin": {
+     "n": 1809,
+     "land_cm_med": 36.85008239746094,
+     "land_cm_p90": 63.16286849975586,
+     "land_y_cm_med": 21.043119430541992,
+     "land_x_cm_med": 23.20866584777832,
+     "azimuth_deg_med": 1.7811522483825684,
+     "speed_ms_med": 0.4073762893676758,
+     "contact_cm_med": 7.476870536804199,
+     "tau_ms_med": 5.072817325592041,
+     "spin_acc": 0.351575456053068
+    },
+    "fast_drive": {
+     "n": 1065,
+     "land_cm_med": 27.862104415893555,
+     "land_cm_p90": 54.85799789428711,
+     "land_y_cm_med": 9.736892700195312,
+     "land_x_cm_med": 21.817493438720703,
+     "azimuth_deg_med": 1.8790760040283203,
+     "speed_ms_med": 1.1705403327941895,
+     "contact_cm_med": 8.008166313171387,
+     "tau_ms_med": 4.436716556549072,
+     "spin_acc": 0.8666666666666667
+    },
+    "dm": {
+     "n": 3033,
+     "land_cm_med": 27.160314559936523,
+     "land_cm_p90": 54.013221740722656,
+     "land_y_cm_med": 9.190032958984375,
+     "land_x_cm_med": 21.996084213256836,
+     "azimuth_deg_med": 1.5900259017944336,
+     "speed_ms_med": 0.45459556579589844,
+     "contact_cm_med": 7.052279472351074,
+     "tau_ms_med": 5.122274398803711,
+     "spin_acc": 0.6056709528519617
+    }
+   },
+   "epochs": 40
+  },
+  "reader_stereo_eval": {
+   "view": "stereo",
+   "data": "out/ping_pong/simv2/reader/data.npz",
+   "train_players": 400,
+   "heldout": {
+    "n": 14634,
+    "land_cm_med": 30.367273330688477,
+    "land_cm_p90": 58.11729431152344,
+    "land_y_cm_med": 12.400642395019531,
+    "land_x_cm_med": 22.37908935546875,
+    "azimuth_deg_med": 2.160919189453125,
+    "speed_ms_med": 0.4168069362640381,
+    "contact_cm_med": 8.200520515441895,
+    "tau_ms_med": 6.33715295791626,
+    "spin_acc": 0.6831351646849801
+   },
+   "baseline_mean": {
+    "n": 14634,
+    "land_cm_med": 48.55376434326172,
+    "land_cm_p90": 69.70655059814453,
+    "land_y_cm_med": 34.9248046875,
+    "land_x_cm_med": 27.647668838500977,
+    "azimuth_deg_med": 9.04025936126709,
+    "speed_ms_med": 0.6002364158630371,
+    "contact_cm_med": 50.62389373779297,
+    "tau_ms_med": 33.31978988647461
+   },
+   "by_time": {
+    "75-100 ms before": {
+     "n": 4424,
+     "land_cm_med": 33.52900695800781,
+     "land_cm_p90": 61.25905990600586,
+     "land_y_cm_med": 15.453081130981445,
+     "land_x_cm_med": 23.370405197143555,
+     "azimuth_deg_med": 2.8942508697509766,
+     "speed_ms_med": 0.4375736713409424,
+     "contact_cm_med": 9.137781143188477,
+     "tau_ms_med": 6.607519626617432,
+     "spin_acc": 0.6218354430379747
+    },
+    "0-60 ms before": {
+     "n": 6584,
+     "land_cm_med": 29.51667022705078,
+     "land_cm_p90": 56.1553955078125,
+     "land_y_cm_med": 11.489161491394043,
+     "land_x_cm_med": 22.231719970703125,
+     "azimuth_deg_med": 1.9857258796691895,
+     "speed_ms_med": 0.41527414321899414,
+     "contact_cm_med": 7.937544822692871,
+     "tau_ms_med": 6.60828161239624,
+     "spin_acc": 0.7027642770352369
+    },
+    "after contact (<1 frame)": {
+     "n": 3626,
+     "land_cm_med": 28.301597595214844,
+     "land_cm_p90": 56.255943298339844,
+     "land_y_cm_med": 10.757189750671387,
+     "land_x_cm_med": 21.499174118041992,
+     "azimuth_deg_med": 1.8132274150848389,
+     "speed_ms_med": 0.389420747756958,
+     "contact_cm_med": 7.604017734527588,
+     "tau_ms_med": 5.482652187347412,
+     "spin_acc": 0.7222835079977937
+    }
+   },
+   "by_kind": {
+    "gentle": {
+     "n": 3519,
+     "land_cm_med": 28.49635124206543,
+     "land_cm_p90": 56.86856460571289,
+     "land_y_cm_med": 10.381305694580078,
+     "land_x_cm_med": 22.365825653076172,
+     "azimuth_deg_med": 1.942828893661499,
+     "speed_ms_med": 0.36929750442504883,
+     "contact_cm_med": 7.767838954925537,
+     "tau_ms_med": 6.469875335693359,
+     "spin_acc": 0.618925831202046
+    },
+    "topspin_drive": {
+     "n": 2931,
+     "land_cm_med": 30.055105209350586,
+     "land_cm_p90": 54.68655776977539,
+     "land_y_cm_med": 12.007543563842773,
+     "land_x_cm_med": 22.781387329101562,
+     "azimuth_deg_med": 2.2268643379211426,
+     "speed_ms_med": 0.3156418800354004,
+     "contact_cm_med": 8.522452354431152,
+     "tau_ms_med": 5.993831157684326,
+     "spin_acc": 0.9553053565336063
+    },
+    "backspin_push": {
+     "n": 2277,
+     "land_cm_med": 30.22145652770996,
+     "land_cm_p90": 58.63627624511719,
+     "land_y_cm_med": 12.504728317260742,
+     "land_x_cm_med": 22.484779357910156,
+     "azimuth_deg_med": 2.3185977935791016,
+     "speed_ms_med": 0.39785242080688477,
+     "contact_cm_med": 8.838631629943848,
+     "tau_ms_med": 7.23874568939209,
+     "spin_acc": 0.7703118137900746
+    },
+    "sidespin": {
+     "n": 1809,
+     "land_cm_med": 39.29066848754883,
+     "land_cm_p90": 67.77931213378906,
+     "land_y_cm_med": 24.036685943603516,
+     "land_x_cm_med": 22.967397689819336,
+     "azimuth_deg_med": 2.246267318725586,
+     "speed_ms_med": 0.44179582595825195,
+     "contact_cm_med": 8.424463272094727,
+     "tau_ms_med": 6.1181111335754395,
+     "spin_acc": 0.31840796019900497
+    },
+    "fast_drive": {
+     "n": 1065,
+     "land_cm_med": 30.09273910522461,
+     "land_cm_p90": 56.41080093383789,
+     "land_y_cm_med": 12.13713550567627,
+     "land_x_cm_med": 21.75533103942871,
+     "azimuth_deg_med": 2.5843505859375,
+     "speed_ms_med": 1.3049721717834473,
+     "contact_cm_med": 8.890752792358398,
+     "tau_ms_med": 5.550887584686279,
+     "spin_acc": 0.8384976525821596
+    },
+    "dm": {
+     "n": 3033,
+     "land_cm_med": 28.256057739257812,
+     "land_cm_p90": 55.29021072387695,
+     "land_y_cm_med": 11.176032066345215,
+     "land_x_cm_med": 21.903789520263672,
+     "azimuth_deg_med": 2.018406867980957,
+     "speed_ms_med": 0.46312856674194336,
+     "contact_cm_med": 7.638343334197998,
+     "tau_ms_med": 6.313967704772949,
+     "spin_acc": 0.5921529838443785
+    }
+   },
+   "epochs": 40
+  }
+ },
+ "stage4_reader_real_openttgames_eval_only": {
+  "read_real_cv_stereo_up_t+0.00": {
+   "view": "stereo_up",
+   "t_last": 0.0,
+   "strokes": 274,
+   "videos": [
+    "game_3",
+    "game_4",
+    "test_1",
+    "test_2",
+    "test_3",
+    "test_4",
+    "test_5",
+    "test_6",
+    "test_7"
+   ],
+   "left_right_majority": 0.5072992700729927,
+   "ridge_lovo": {
+    "lambda 1": {
+     "land_cm_med": 62.7287385396717,
+     "mean_cm_med": 38.1344508312755,
+     "y_corr": -0.08247967934433742,
+     "x_corr": 0.06557494282610626,
+     "left_right_acc": 0.5012165450121655
+    },
+    "lambda 10": {
+     "land_cm_med": 51.966172564286595,
+     "mean_cm_med": 38.1344508312755,
+     "y_corr": -0.04824603862421529,
+     "x_corr": 0.04400656391921772,
+     "left_right_acc": 0.4878345498783455
+    },
+    "lambda 100": {
+     "land_cm_med": 45.04240826591897,
+     "mean_cm_med": 38.1344508312755,
+     "y_corr": -0.018847262064055948,
+     "x_corr": -0.02897551146965273,
+     "left_right_acc": 0.46958637469586373
+    },
+    "lambda 1000": {
+     "land_cm_med": 41.22577830735087,
+     "mean_cm_med": 38.1344508312755,
+     "y_corr": -0.04237326193058188,
+     "x_corr": -0.019870403597478117,
+     "left_right_acc": 0.46228710462287104
+    }
+   },
+   "licence": "OpenTTGames CC BY-NC-SA 4.0: eval only, nothing trained here is kept"
+  },
+  "read_real_stereo_t+0.00": {
+   "view": "stereo",
+   "t_last": 0.0,
+   "strokes": 274,
+   "rows": 1370,
+   "reader": {
+    "land_cm_med": 52.56058929515994,
+    "land_cm_p90": 93.10640409600158,
+    "x_cm_med": 32.27402122020722,
+    "y_cm_med": 33.40683092713356
+   },
+   "best_constant (real mean, cheat)": {
+    "land_cm_med": 37.693810833688204,
+    "land_cm_p90": 62.52861736306138,
+    "x_cm_med": 16.032262773722806,
+    "y_cm_med": 31.325000000000003
+   },
+   "synthetic mean": {
+    "land_cm_med": 43.905212022617796,
+    "land_cm_p90": 68.924867462824,
+    "x_cm_med": 23.437101726531985,
+    "y_cm_med": 30.55
+   },
+   "y_corr": 0.0007224599350850127,
+   "x_corr": 0.12766359078092535,
+   "left_right_acc": 0.5080291970802919,
+   "left_right_majority": 0.5072992700729927,
+   "flight_s_err_med": 0.20626222162259117,
+   "flight_s_label_med": 0.39606238210738715,
+   "pred_speed_med": 6.677542448043823,
+   "racket_x_med": 1.6332379549360823,
+   "pred_contact_x_med": 1.904371440410614
+  },
+  "read_real_stereo_up_t+0.00": {
+   "view": "stereo_up",
+   "t_last": 0.0,
+   "strokes": 274,
+   "rows": 1370,
+   "reader": {
+    "land_cm_med": 59.08862938526537,
+    "land_cm_p90": 98.18098698567937,
+    "x_cm_med": 35.91788552761078,
+    "y_cm_med": 36.74977671146393
+   },
+   "best_constant (real mean, cheat)": {
+    "land_cm_med": 37.693810833688204,
+    "land_cm_p90": 62.52861736306138,
+    "x_cm_med": 16.032262773722806,
+    "y_cm_med": 31.325000000000003
+   },
+   "synthetic mean": {
+    "land_cm_med": 43.905212022617796,
+    "land_cm_p90": 68.924867462824,
+    "x_cm_med": 23.437101726531985,
+    "y_cm_med": 30.55
+   },
+   "y_corr": 0.1419816935885551,
+   "x_corr": 0.08997862552217789,
+   "left_right_acc": 0.5678832116788322,
+   "left_right_majority": 0.5072992700729927,
+   "flight_s_err_med": 0.2594850824173558,
+   "flight_s_label_med": 0.394412058627222,
+   "pred_speed_med": 6.126940727233887,
+   "racket_x_med": 1.6332379549360823,
+   "pred_contact_x_med": 1.915294885635376
+  },
+  "read_real_stereo_up_t-0.07": {
+   "view": "stereo_up",
+   "t_last": -0.067,
+   "strokes": 274,
+   "rows": 1370,
+   "reader": {
+    "land_cm_med": 58.614551956363435,
+    "land_cm_p90": 98.78172941652936,
+    "x_cm_med": 36.46055818796158,
+    "y_cm_med": 31.971924651861194
+   },
+   "best_constant (real mean, cheat)": {
+    "land_cm_med": 37.693810833688204,
+    "land_cm_p90": 62.52861736306138,
+    "x_cm_med": 16.032262773722806,
+    "y_cm_med": 31.325000000000003
+   },
+   "synthetic mean": {
+    "land_cm_med": 43.905212022617796,
+    "land_cm_p90": 68.924867462824,
+    "x_cm_med": 23.437101726531985,
+    "y_cm_med": 30.55
+   },
+   "y_corr": 0.1140490172148839,
+   "x_corr": -0.00842605005282055,
+   "left_right_acc": 0.5430656934306569,
+   "left_right_majority": 0.5072992700729927,
+   "flight_s_err_med": 0.2724710347579947,
+   "flight_s_label_med": 0.3955392463043817,
+   "pred_speed_med": 6.05211067199707,
+   "racket_x_med": 1.6332379549360823,
+   "pred_contact_x_med": 1.8727028965950012
+  }
+ },
+ "stage3_ball_eye_with_hitter": {
+  "hitter_eye_flat": {
+   "n_frames": 300,
+   "pitch_up": 0.0,
+   "weights": "default (ballnet_v3)",
+   "thresh": 0.35,
+   "variants": {
+    "standin": {
+     "balls": 219,
+     "recall": 1.0,
+     "fp_per_frame": 0.0033333333333333335,
+     "fp_on_hitter_per_frame": 0.0,
+     "before contact": {
+      "n": 91,
+      "recall": 1.0
+     },
+     "0-100 ms after": {
+      "n": 37,
+      "recall": 1.0
+     },
+     "100-400 ms after": {
+      "n": 91,
+      "recall": 1.0
+     },
+     "ball within 30 px of the racket": {
+      "n": 101,
+      "recall": 1.0
+     },
+     "err_px_med": 0.2737148106098175
+    },
+    "hitter": {
+     "balls": 220,
+     "recall": 0.7545454545454545,
+     "fp_per_frame": 0.4633333333333333,
+     "fp_on_hitter_per_frame": 0.44,
+     "before contact": {
+      "n": 92,
+      "recall": 0.6847826086956522
+     },
+     "0-100 ms after": {
+      "n": 37,
+      "recall": 0.4864864864864865
+     },
+     "100-400 ms after": {
+      "n": 91,
+      "recall": 0.9340659340659341
+     },
+     "ball within 30 px of the racket": {
+      "n": 102,
+      "recall": 0.47058823529411764
+     },
+     "err_px_med": 0.3502345234155655
+    },
+    "crowd": {
+     "balls": 220,
+     "recall": 0.75,
+     "fp_per_frame": 1.29,
+     "fp_on_hitter_per_frame": 0.48333333333333334,
+     "before contact": {
+      "n": 92,
+      "recall": 0.7065217391304348
+     },
+     "0-100 ms after": {
+      "n": 37,
+      "recall": 0.4864864864864865
+     },
+     "100-400 ms after": {
+      "n": 91,
+      "recall": 0.9010989010989011
+     },
+     "ball within 30 px of the racket": {
+      "n": 102,
+      "recall": 0.49019607843137253
+     },
+     "err_px_med": 0.3594815135002136
+    }
+   },
+   "wall_s": 426.4
+  },
+  "hitter_eye_up": {
+   "n_frames": 300,
+   "pitch_up": 0.18,
+   "weights": "default (ballnet_v3)",
+   "thresh": 0.35,
+   "variants": {
+    "standin": {
+     "balls": 293,
+     "recall": 0.9965870307167235,
+     "fp_per_frame": 0.013333333333333334,
+     "fp_on_hitter_per_frame": 0.006666666666666667,
+     "before contact": {
+      "n": 101,
+      "recall": 1.0
+     },
+     "0-100 ms after": {
+      "n": 50,
+      "recall": 1.0
+     },
+     "100-400 ms after": {
+      "n": 142,
+      "recall": 0.9929577464788732
+     },
+     "ball within 30 px of the racket": {
+      "n": 138,
+      "recall": 1.0
+     },
+     "err_px_med": 0.25930675864219666
+    },
+    "hitter": {
+     "balls": 296,
+     "recall": 0.7263513513513513,
+     "fp_per_frame": 0.89,
+     "fp_on_hitter_per_frame": 0.7333333333333333,
+     "before contact": {
+      "n": 103,
+      "recall": 0.6407766990291263
+     },
+     "0-100 ms after": {
+      "n": 51,
+      "recall": 0.39215686274509803
+     },
+     "100-400 ms after": {
+      "n": 142,
+      "recall": 0.9084507042253521
+     },
+     "ball within 30 px of the racket": {
+      "n": 141,
+      "recall": 0.44680851063829785
+     },
+     "err_px_med": 0.3407764136791229
+    },
+    "crowd": {
+     "balls": 296,
+     "recall": 0.6993243243243243,
+     "fp_per_frame": 2.533333333333333,
+     "fp_on_hitter_per_frame": 0.81,
+     "before contact": {
+      "n": 103,
+      "recall": 0.6213592233009708
+     },
+     "0-100 ms after": {
+      "n": 51,
+      "recall": 0.37254901960784315
+     },
+     "100-400 ms after": {
+      "n": 142,
+      "recall": 0.8732394366197183
+     },
+     "ball within 30 px of the racket": {
+      "n": 141,
+      "recall": 0.425531914893617
+     },
+     "err_px_med": 0.343852698802948
+    }
+   },
+   "wall_s": 426.4
+  },
+  "hitter_eye_flat_v4": {
+   "n_frames": 300,
+   "pitch_up": 0.0,
+   "weights": "models/ball_eye/ballnet_v4.pt",
+   "thresh": 0.35,
+   "variants": {
+    "standin": {
+     "balls": 219,
+     "recall": 0.9954337899543378,
+     "fp_per_frame": 0.0,
+     "fp_on_hitter_per_frame": 0.0,
+     "before contact": {
+      "n": 91,
+      "recall": 1.0
+     },
+     "0-100 ms after": {
+      "n": 37,
+      "recall": 1.0
+     },
+     "100-400 ms after": {
+      "n": 91,
+      "recall": 0.989010989010989
+     },
+     "ball within 30 px of the racket": {
+      "n": 101,
+      "recall": 1.0
+     },
+     "err_px_med": 0.27986595034599304
+    },
+    "hitter": {
+     "balls": 220,
+     "recall": 0.9454545454545454,
+     "fp_per_frame": 0.02,
+     "fp_on_hitter_per_frame": 0.02,
+     "before contact": {
+      "n": 92,
+      "recall": 0.9239130434782609
+     },
+     "0-100 ms after": {
+      "n": 37,
+      "recall": 0.918918918918919
+     },
+     "100-400 ms after": {
+      "n": 91,
+      "recall": 0.978021978021978
+     },
+     "ball within 30 px of the racket": {
+      "n": 102,
+      "recall": 0.9019607843137255
+     },
+     "err_px_med": 0.3934473842382431
+    },
+    "crowd": {
+     "balls": 220,
+     "recall": 0.9409090909090909,
+     "fp_per_frame": 0.12333333333333334,
+     "fp_on_hitter_per_frame": 0.02666666666666667,
+     "before contact": {
+      "n": 92,
+      "recall": 0.9239130434782609
+     },
+     "0-100 ms after": {
+      "n": 37,
+      "recall": 0.8918918918918919
+     },
+     "100-400 ms after": {
+      "n": 91,
+      "recall": 0.978021978021978
+     },
+     "ball within 30 px of the racket": {
+      "n": 102,
+      "recall": 0.8921568627450981
+     },
+     "err_px_med": 0.42089295387268066
+    }
+   },
+   "wall_s": 428.8
+  },
+  "hitter_eye_up_v4": {
+   "n_frames": 300,
+   "pitch_up": 0.18,
+   "weights": "models/ball_eye/ballnet_v4.pt",
+   "thresh": 0.35,
+   "variants": {
+    "standin": {
+     "balls": 293,
+     "recall": 0.9965870307167235,
+     "fp_per_frame": 0.0033333333333333335,
+     "fp_on_hitter_per_frame": 0.0,
+     "before contact": {
+      "n": 101,
+      "recall": 1.0
+     },
+     "0-100 ms after": {
+      "n": 50,
+      "recall": 1.0
+     },
+     "100-400 ms after": {
+      "n": 142,
+      "recall": 0.9929577464788732
+     },
+     "ball within 30 px of the racket": {
+      "n": 138,
+      "recall": 1.0
+     },
+     "err_px_med": 0.27469010651111603
+    },
+    "hitter": {
+     "balls": 296,
+     "recall": 0.9256756756756757,
+     "fp_per_frame": 0.02,
+     "fp_on_hitter_per_frame": 0.016666666666666666,
+     "before contact": {
+      "n": 103,
+      "recall": 0.9029126213592233
+     },
+     "0-100 ms after": {
+      "n": 51,
+      "recall": 0.8627450980392157
+     },
+     "100-400 ms after": {
+      "n": 142,
+      "recall": 0.9647887323943662
+     },
+     "ball within 30 px of the racket": {
+      "n": 141,
+      "recall": 0.8652482269503546
+     },
+     "err_px_med": 0.37649378180503845
+    },
+    "crowd": {
+     "balls": 296,
+     "recall": 0.9087837837837838,
+     "fp_per_frame": 0.14666666666666667,
+     "fp_on_hitter_per_frame": 0.02666666666666667,
+     "before contact": {
+      "n": 103,
+      "recall": 0.883495145631068
+     },
+     "0-100 ms after": {
+      "n": 51,
+      "recall": 0.8431372549019608
+     },
+     "100-400 ms after": {
+      "n": 142,
+      "recall": 0.9507042253521126
+     },
+     "ball within 30 px of the racket": {
+      "n": 141,
+      "recall": 0.8439716312056738
+     },
+     "err_px_med": 0.37746408581733704
+    }
+   },
+   "wall_s": 428.8
+  }
+ },
+ "stage3_person_watch": {
+  "person_reach_m": 1.1,
+  "hitter": {
+   "frames": 150,
+   "true_min_m": 3.227,
+   "head_stop": {
+    "first_stop_true_m": null,
+    "first_stop_s": null,
+    "misses (true < reach, no stop)": 0,
+    "false stops (true > reach + 0.3)": 0
+   },
+   "all_stop": {
+    "first_stop_true_m": null,
+    "first_stop_s": null,
+    "misses (true < reach, no stop)": 0,
+    "false stops (true > reach + 0.3)": 0
+   }
+  },
+  "walk_right": {
+   "frames": 104,
+   "true_min_m": 0.998,
+   "head_stop": {
+    "first_stop_true_m": null,
+    "first_stop_s": null,
+    "misses (true < reach, no stop)": 27,
+    "false stops (true > reach + 0.3)": 0
+   },
+   "all_stop": {
+    "first_stop_true_m": 1.087,
+    "first_stop_s": 2.57,
+    "misses (true < reach, no stop)": 0,
+    "false stops (true > reach + 0.3)": 0
+   }
+  },
+  "walk_left": {
+   "frames": 104,
+   "true_min_m": 0.539,
+   "head_stop": {
+    "first_stop_true_m": 1.082,
+    "first_stop_s": 2.03,
+    "misses (true < reach, no stop)": 16,
+    "false stops (true > reach + 0.3)": 0
+   },
+   "all_stop": {
+    "first_stop_true_m": 1.082,
+    "first_stop_s": 2.03,
+    "misses (true < reach, no stop)": 0,
+    "false stops (true > reach + 0.3)": 0
+   }
+  },
+  "reach_over": {
+   "frames": 150,
+   "true_min_m": 0.838,
+   "head_stop": {
+    "first_stop_true_m": 1.128,
+    "first_stop_s": 0.83,
+    "misses (true < reach, no stop)": 0,
+    "false stops (true > reach + 0.3)": 0
+   },
+   "all_stop": {
+    "first_stop_true_m": 1.128,
+    "first_stop_s": 0.83,
+    "misses (true < reach, no stop)": 0,
+    "false stops (true > reach + 0.3)": 0
+   }
+  },
+  "behind": {
+   "frames": 116,
+   "true_min_m": 0.295,
+   "head_stop": {
+    "first_stop_true_m": null,
+    "first_stop_s": null,
+    "misses (true < reach, no stop)": 74,
+    "false stops (true > reach + 0.3)": 0
+   },
+   "all_stop": {
+    "first_stop_true_m": 1.093,
+    "first_stop_s": 0.33,
+    "misses (true < reach, no stop)": 0,
+    "false stops (true > reach + 0.3)": 0
+   }
+  }
+ },
+ "stroke_shapes": {
+  "dts": [
+   -0.2,
+   -0.12,
+   -0.06,
+   0.06,
+   0.12,
+   0.2
+  ],
+  "synthetic": {
+   "fh": {
+    "n": 334,
+    "median_m": [
+     [
+      -0.319,
+      -0.043,
+      -0.213
+     ],
+     [
+      -0.288,
+      -0.02,
+      -0.19
+     ],
+     [
+      -0.185,
+      -0.004,
+      -0.116
+     ],
+     [
+      0.159,
+      0.012,
+      0.115
+     ],
+     [
+      0.194,
+      0.04,
+      0.188
+     ],
+     [
+      0.171,
+      0.067,
+      0.231
+     ]
+    ],
+    "iqr_m": [
+     [
+      0.103,
+      0.054,
+      0.111
+     ],
+     [
+      0.085,
+      0.044,
+      0.107
+     ],
+     [
+      0.052,
+      0.023,
+      0.092
+     ],
+     [
+      0.056,
+      0.029,
+      0.081
+     ],
+     [
+      0.106,
+      0.067,
+      0.116
+     ],
+     [
+      0.109,
+      0.11,
+      0.139
+     ]
+    ],
+    "back_dir (-0.12 s)": [
+     -0.834,
+     -0.059,
+     -0.549
+    ],
+    "follow_dir (+0.12 s)": [
+     0.711,
+     0.145,
+     0.688
+    ],
+    "back_dir_e1e3 (-0.12 s)": [
+     -0.835,
+     -0.55
+    ],
+    "follow_dir_e1e3 (+0.12 s)": [
+     0.718,
+     0.696
+    ]
+   },
+   "bh": {
+    "n": 66,
+    "median_m": [
+     [
+      -0.357,
+      0.061,
+      -0.204
+     ],
+     [
+      -0.32,
+      0.033,
+      -0.189
+     ],
+     [
+      -0.191,
+      0.013,
+      -0.122
+     ],
+     [
+      0.139,
+      -0.029,
+      0.124
+     ],
+     [
+      0.182,
+      -0.049,
+      0.189
+     ],
+     [
+      0.196,
+      -0.049,
+      0.236
+     ]
+    ],
+    "iqr_m": [
+     [
+      0.085,
+      0.059,
+      0.069
+     ],
+     [
+      0.072,
+      0.043,
+      0.08
+     ],
+     [
+      0.043,
+      0.027,
+      0.064
+     ],
+     [
+      0.092,
+      0.032,
+      0.057
+     ],
+     [
+      0.12,
+      0.045,
+      0.088
+     ],
+     [
+      0.121,
+      0.049,
+      0.102
+     ]
+    ],
+    "back_dir (-0.12 s)": [
+     -0.858,
+     0.09,
+     -0.506
+    ],
+    "follow_dir (+0.12 s)": [
+     0.682,
+     -0.183,
+     0.708
+    ],
+    "back_dir_e1e3 (-0.12 s)": [
+     -0.861,
+     -0.508
+    ],
+    "follow_dir_e1e3 (+0.12 s)": [
+     0.693,
+     0.721
+    ]
+   }
+  },
+  "real": {
+   "fh": {
+    "n": 115,
+    "median_m": [
+     [
+      -0.044,
+      0.094,
+      -0.094
+     ],
+     [
+      -0.066,
+      0.056,
+      -0.049
+     ],
+     [
+      -0.035,
+      0.015,
+      -0.018
+     ],
+     [
+      0.044,
+      0.032,
+      0.02
+     ],
+     [
+      0.059,
+      0.052,
+      0.049
+     ],
+     [
+      0.031,
+      0.072,
+      0.076
+     ]
+    ],
+    "iqr_m": [
+     [
+      0.407,
+      0.288,
+      0.18
+     ],
+     [
+      0.302,
+      0.245,
+      0.136
+     ],
+     [
+      0.159,
+      0.153,
+      0.08
+     ],
+     [
+      0.189,
+      0.162,
+      0.109
+     ],
+     [
+      0.265,
+      0.243,
+      0.171
+     ],
+     [
+      0.356,
+      0.253,
+      0.249
+     ]
+    ],
+    "back_dir (-0.12 s)": [
+     -0.663,
+     0.567,
+     -0.489
+    ],
+    "follow_dir (+0.12 s)": [
+     0.634,
+     0.565,
+     0.527
+    ],
+    "back_dir_e1e3 (-0.12 s)": [
+     -0.805,
+     -0.593
+    ],
+    "follow_dir_e1e3 (+0.12 s)": [
+     0.769,
+     0.639
+    ]
+   },
+   "bh": {
+    "n": 159,
+    "median_m": [
+     [
+      -0.117,
+      -0.08,
+      -0.116
+     ],
+     [
+      -0.111,
+      -0.078,
+      -0.079
+     ],
+     [
+      -0.074,
+      -0.068,
+      -0.049
+     ],
+     [
+      0.109,
+      0.008,
+      0.062
+     ],
+     [
+      0.14,
+      -0.001,
+      0.093
+     ],
+     [
+      0.108,
+      -0.027,
+      0.129
+     ]
+    ],
+    "iqr_m": [
+     [
+      0.342,
+      0.263,
+      0.199
+     ],
+     [
+      0.248,
+      0.258,
+      0.176
+     ],
+     [
+      0.159,
+      0.173,
+      0.112
+     ],
+     [
+      0.164,
+      0.158,
+      0.173
+     ],
+     [
+      0.282,
+      0.272,
+      0.253
+     ],
+     [
+      0.394,
+      0.305,
+      0.309
+     ]
+    ],
+    "back_dir (-0.12 s)": [
+     -0.706,
+     -0.499,
+     -0.503
+    ],
+    "follow_dir (+0.12 s)": [
+     0.831,
+     -0.006,
+     0.556
+    ],
+    "back_dir_e1e3 (-0.12 s)": [
+     -0.814,
+     -0.58
+    ],
+    "follow_dir_e1e3 (+0.12 s)": [
+     0.831,
+     0.556
+    ]
+   }
+  },
+  "note": "rows: e1 (the ball's way out), e2 (hitter's left), e3 (up); real e2 is the side camera's depth axis"
+ },
+ "kp_noise": {
+  "note": "px; scale s: error at that scale vs the full-res keypoints; jitter: native 120 fps",
+  "scale": {
+   "0.5": {
+    "body": {
+     "n": 1339,
+     "median": 0.46985846757888794,
+     "rms_robust": 0.6966121640324592,
+     "p90": 0.9641908884048463
+    },
+    "hand": {
+     "n": 699,
+     "median": 0.5083551406860352,
+     "rms_robust": 0.7536873315811157,
+     "p90": 1.0776988267898562
+    }
+   },
+   "0.25": {
+    "body": {
+     "n": 1339,
+     "median": 0.6469922065734863,
+     "rms_robust": 0.9592306454658508,
+     "p90": 1.2043789148330688
+    },
+    "hand": {
+     "n": 699,
+     "median": 0.7372986078262329,
+     "rms_robust": 1.093118915963173,
+     "p90": 1.7085248947143568
+    }
+   }
+  },
+  "jitter_native": {
+   "body": {
+    "n": 1326,
+    "median": 0.4503501266927622,
+    "sd_robust": 0.6676890978346892
+   },
+   "hand_slow": {
+    "n": 552,
+    "median": 0.6125161006463382,
+    "sd_robust": 0.908116370818261
+   },
+   "hand_fast": {
+    "n": 141,
+    "median": 2.454933048131551,
+    "sd_robust": 3.639683737159838
+   }
+  }
+ },
+ "stroke_render_info": {
+  "shaped": {
+   "back": [
+    -0.1005,
+    -0.0155,
+    -0.0734
+   ],
+   "back_deg": 7.7,
+   "follow": [
+    0.1017,
+    0.0346,
+    0.1158
+   ],
+   "follow_deg": 13.5
+  },
+  "straight": {
+   "back": [
+    -0.0832,
+    -0.0312,
+    -0.0501
+   ],
+   "back_deg": 18.0,
+   "follow": [
+    0.0831,
+    0.0517,
+    0.0673
+   ],
+   "follow_deg": 26.3
+  },
+  "contact": [
+   -1.257,
+   -0.13,
+   0.4
+  ],
+  "pairs_captured": 3
+ },
+ "stage2_openttgames_clips": {
+  "test_1": {
+   "strokes_found": 18,
+   "with_landing": 15,
+   "clips": 17,
+   "wall_s": 47.8,
+   "focal": 1425.0,
+   "corner_err_px": [
+    0.3,
+    0.31,
+    0.53,
+    0.45
+   ]
+  },
+  "test_2": {
+   "strokes_found": 20,
+   "with_landing": 16,
+   "clips": 20,
+   "wall_s": 53.2,
+   "focal": 1360.0,
+   "corner_err_px": [
+    1.14,
+    1.12,
+    1.93,
+    1.79
+   ]
+  },
+  "test_3": {
+   "strokes_found": 20,
+   "with_landing": 17,
+   "clips": 16,
+   "wall_s": 48.7,
+   "focal": 1315.0,
+   "corner_err_px": [
+    1.67,
+    1.15,
+    2.22,
+    2.44
+   ]
+  },
+  "test_4": {
+   "strokes_found": 27,
+   "with_landing": 20,
+   "clips": 26,
+   "wall_s": 71.8,
+   "focal": 1435.0,
+   "corner_err_px": [
+    0.08,
+    0.1,
+    0.1,
+    0.08
+   ]
+  },
+  "test_5": {
+   "strokes_found": 11,
+   "with_landing": 6,
+   "clips": 11,
+   "wall_s": 30.0,
+   "focal": 1400.0,
+   "corner_err_px": [
+    0.48,
+    0.88,
+    1.26,
+    0.9
+   ]
+  },
+  "test_6": {
+   "strokes_found": 29,
+   "with_landing": 23,
+   "clips": 25,
+   "wall_s": 73.3,
+   "focal": 1415.0,
+   "corner_err_px": [
+    1.39,
+    1.29,
+    2.1,
+    2.16
+   ]
+  },
+  "test_7": {
+   "strokes_found": 20,
+   "with_landing": 16,
+   "clips": 20,
+   "wall_s": 53.2,
+   "focal": 1400.0,
+   "corner_err_px": [
+    0.3,
+    0.26,
+    0.45,
+    0.5
+   ]
+  },
+  "game_3": {
+   "strokes_found": 126,
+   "with_landing": 98,
+   "clips": 126,
+   "wall_s": 372.9,
+   "focal": 1435.0,
+   "corner_err_px": [
+    0.24,
+    0.21,
+    0.36,
+    0.4
+   ]
+  },
+  "game_4": {
+   "strokes_found": 144,
+   "with_landing": 124,
+   "clips": 141,
+   "wall_s": 432.4,
+   "focal": 1410.0,
+   "corner_err_px": [
+    0.9,
+    1.18,
+    1.83,
+    1.67
+   ]
+  }
+ },
+ "stage3_ball_eye_d2_regression": {
+  "eval_d2_v3_simv2": {
+   "real": {
+    "colour": {
+     "frames": 600,
+     "fp_per_frame": 1.3783333333333334,
+     "all": {
+      "all": {
+       "n": 291,
+       "recall": 0.9518900343642611,
+       "px_med": 2.492447801501534
+      }
+     },
+     "range_m": {
+      "0-1.5": {
+       "n": 258,
+       "recall": 0.9767441860465116,
+       "px_med": 2.71124365331855
+      },
+      "1.5-2.5": {
+       "n": 13,
+       "recall": 0.9230769230769231,
+       "px_med": 0.501319648070321
+      },
+      "2.5-3.5": {
+       "n": 8,
+       "recall": 0.875,
+       "px_med": 0.8443263716809126
+      },
+      "3.5-9": {
+       "n": 12,
+       "recall": 0.5,
+       "px_med": 1.002362993341663
+      }
+     },
+     "speed_ms": {
+      "0-1": {
+       "n": 51,
+       "recall": 0.9803921568627451,
+       "px_med": 2.2385670028580953
+      },
+      "1-5": {
+       "n": 96,
+       "recall": 0.96875,
+       "px_med": 2.492447801501534
+      },
+      "5-7": {
+       "n": 55,
+       "recall": 0.9272727272727272,
+       "px_med": 2.555416505308827
+      },
+      "7-11": {
+       "n": 89,
+       "recall": 0.9325842696629213,
+       "px_med": 2.4926984023671843
+      }
+     },
+     "colour": {
+      "orange": {
+       "n": 291,
+       "recall": 0.9518900343642611,
+       "px_med": 2.492447801501534
+      }
+     },
+     "streak_px": {
+      "0-2": {
+       "n": 98,
+       "recall": 0.9693877551020408,
+       "px_med": 1.7103308710347378
+      },
+      "10-30": {
+       "n": 60,
+       "recall": 0.95,
+       "px_med": 2.621688846672127
+      },
+      "2-10": {
+       "n": 102,
+       "recall": 0.9607843137254902,
+       "px_med": 2.492573101934359
+      },
+      "30-10000": {
+       "n": 31,
+       "recall": 0.8709677419354839,
+       "px_med": 3.065445055970074
+      }
+     },
+     "visible": {
+      "0.5-0.8": {
+       "n": 24,
+       "recall": 0.8333333333333334,
+       "px_med": 4.286434569603316
+      },
+      "0.8-1.01": {
+       "n": 267,
+       "recall": 0.9625468164794008,
+       "px_med": 2.3378535636793543
+      }
+     }
+    },
+    "net": {
+     "frames": 600,
+     "fp_per_frame": 0.051666666666666666,
+     "all": {
+      "all": {
+       "n": 428,
+       "recall": 0.9789719626168224,
+       "px_med": 0.3267055153846741
+      }
+     },
+     "range_m": {
+      "0-1.5": {
+       "n": 380,
+       "recall": 0.9868421052631579,
+       "px_med": 0.3146648406982422
+      },
+      "1.5-2.5": {
+       "n": 18,
+       "recall": 0.9444444444444444,
+       "px_med": 0.4239852726459503
+      },
+      "2.5-3.5": {
+       "n": 12,
+       "recall": 0.9166666666666666,
+       "px_med": 0.31649863719940186
+      },
+      "3.5-9": {
+       "n": 18,
+       "recall": 0.8888888888888888,
+       "px_med": 0.418187752366066
+      }
+     },
+     "speed_ms": {
+      "0-1": {
+       "n": 88,
+       "recall": 0.9545454545454546,
+       "px_med": 0.270376980304718
+      },
+      "1-5": {
+       "n": 135,
+       "recall": 0.9851851851851852,
+       "px_med": 0.27011382579803467
+      },
+      "5-7": {
+       "n": 74,
+       "recall": 1.0,
+       "px_med": 0.3273656666278839
+      },
+      "7-11": {
+       "n": 131,
+       "recall": 0.9770992366412213,
+       "px_med": 0.42512044310569763
+      }
+     },
+     "colour": {
+      "orange": {
+       "n": 291,
+       "recall": 0.9896907216494846,
+       "px_med": 0.26423412561416626
+      },
+      "white": {
+       "n": 137,
+       "recall": 0.9562043795620438,
+       "px_med": 0.6206844449043274
+      }
+     },
+     "streak_px": {
+      "0-2": {
+       "n": 154,
+       "recall": 0.9675324675324676,
+       "px_med": 0.2523438036441803
+      },
+      "10-30": {
+       "n": 89,
+       "recall": 0.9775280898876404,
+       "px_med": 0.39199113845825195
+      },
+      "2-10": {
+       "n": 135,
+       "recall": 0.9925925925925926,
+       "px_med": 0.2557486742734909
+      },
+      "30-10000": {
+       "n": 50,
+       "recall": 0.98,
+       "px_med": 1.0638267993927002
+      }
+     },
+     "visible": {
+      "0.5-0.8": {
+       "n": 36,
+       "recall": 0.8333333333333334,
+       "px_med": 2.382204294204712
+      },
+      "0.8-1.01": {
+       "n": 392,
+       "recall": 0.9923469387755102,
+       "px_med": 0.2959238886833191
+      }
+     }
+    }
+   },
+   "twin": {
+    "colour": {
+     "frames": 600,
+     "fp_per_frame": 2.848333333333333,
+     "all": {
+      "all": {
+       "n": 302,
+       "recall": 0.9271523178807947,
+       "px_med": 1.9593165744006225
+      }
+     },
+     "range_m": {
+      "0-1.5": {
+       "n": 254,
+       "recall": 0.9448818897637795,
+       "px_med": 2.3982538264810636
+      },
+      "1.5-2.5": {
+       "n": 26,
+       "recall": 0.9230769230769231,
+       "px_med": 0.9573938199794121
+      },
+      "2.5-3.5": {
+       "n": 13,
+       "recall": 0.9230769230769231,
+       "px_med": 0.24673249161601862
+      },
+      "3.5-9": {
+       "n": 9,
+       "recall": 0.4444444444444444,
+       "px_med": 0.5483971403720017
+      }
+     },
+     "speed_ms": {
+      "0-1": {
+       "n": 51,
+       "recall": 0.9607843137254902,
+       "px_med": 1.703625858287013
+      },
+      "1-5": {
+       "n": 102,
+       "recall": 0.9607843137254902,
+       "px_med": 2.365630174011053
+      },
+      "5-7": {
+       "n": 61,
+       "recall": 0.9672131147540983,
+       "px_med": 1.8607710260210584
+      },
+      "7-11": {
+       "n": 88,
+       "recall": 0.8409090909090909,
+       "px_med": 1.795067008409239
+      }
+     },
+     "colour": {
+      "orange": {
+       "n": 302,
+       "recall": 0.9271523178807947,
+       "px_med": 1.9593165744006225
+      }
+     },
+     "streak_px": {
+      "0-2": {
+       "n": 102,
+       "recall": 0.9509803921568627,
+       "px_med": 1.3934563535493292
+      },
+      "10-30": {
+       "n": 51,
+       "recall": 0.9607843137254902,
+       "px_med": 1.9255101993353947
+      },
+      "2-10": {
+       "n": 117,
+       "recall": 0.9914529914529915,
+       "px_med": 2.3863299870601966
+      },
+      "30-10000": {
+       "n": 32,
+       "recall": 0.5625,
+       "px_med": 3.028717680304359
+      }
+     },
+     "visible": {
+      "0.5-0.8": {
+       "n": 16,
+       "recall": 0.875,
+       "px_med": 6.120471621768257
+      },
+      "0.8-1.01": {
+       "n": 286,
+       "recall": 0.9300699300699301,
+       "px_med": 1.8318099809251498
+      }
+     }
+    },
+    "net": {
+     "frames": 600,
+     "fp_per_frame": 0.03,
+     "all": {
+      "all": {
+       "n": 422,
+       "recall": 0.9834123222748815,
+       "px_med": 0.28630781173706055
+      }
+     },
+     "range_m": {
+      "0-1.5": {
+       "n": 347,
+       "recall": 0.9884726224783862,
+       "px_med": 0.288998007774353
+      },
+      "1.5-2.5": {
+       "n": 44,
+       "recall": 1.0,
+       "px_med": 0.234331876039505
+      },
+      "2.5-3.5": {
+       "n": 15,
+       "recall": 0.9333333333333333,
+       "px_med": 0.1856827661395073
+      },
+      "3.5-9": {
+       "n": 16,
+       "recall": 0.875,
+       "px_med": 0.3973822444677353
+      }
+     },
+     "speed_ms": {
+      "0-1": {
+       "n": 76,
+       "recall": 0.9736842105263158,
+       "px_med": 0.2584049850702286
+      },
+      "1-5": {
+       "n": 140,
+       "recall": 0.9928571428571429,
+       "px_med": 0.24776113033294678
+      },
+      "5-7": {
+       "n": 81,
+       "recall": 1.0,
+       "px_med": 0.3212088942527771
+      },
+      "7-11": {
+       "n": 125,
+       "recall": 0.968,
+       "px_med": 0.31987738609313965
+      }
+     },
+     "colour": {
+      "orange": {
+       "n": 302,
+       "recall": 0.9867549668874173,
+       "px_med": 0.22985760122537613
+      },
+      "white": {
+       "n": 120,
+       "recall": 0.975,
+       "px_med": 0.4814281165599823
+      }
+     },
+     "streak_px": {
+      "0-2": {
+       "n": 151,
+       "recall": 0.9867549668874173,
+       "px_med": 0.2286301702260971
+      },
+      "10-30": {
+       "n": 71,
+       "recall": 0.9577464788732394,
+       "px_med": 0.436779260635376
+      },
+      "2-10": {
+       "n": 148,
+       "recall": 1.0,
+       "px_med": 0.20370468497276306
+      },
+      "30-10000": {
+       "n": 52,
+       "recall": 0.9615384615384616,
+       "px_med": 0.9144068658351898
+      }
+     },
+     "visible": {
+      "0.5-0.8": {
+       "n": 22,
+       "recall": 0.8181818181818182,
+       "px_med": 2.3757909536361694
+      },
+      "0.8-1.01": {
+       "n": 400,
+       "recall": 0.9925,
+       "px_med": 0.27274489402770996
+      }
+     }
+    }
+   }
+  },
+  "eval_d2_v4_simv2": {
+   "real": {
+    "colour": {
+     "frames": 600,
+     "fp_per_frame": 1.3783333333333334,
+     "all": {
+      "all": {
+       "n": 291,
+       "recall": 0.9518900343642611,
+       "px_med": 2.492447801501534
+      }
+     },
+     "range_m": {
+      "0-1.5": {
+       "n": 258,
+       "recall": 0.9767441860465116,
+       "px_med": 2.71124365331855
+      },
+      "1.5-2.5": {
+       "n": 13,
+       "recall": 0.9230769230769231,
+       "px_med": 0.501319648070321
+      },
+      "2.5-3.5": {
+       "n": 8,
+       "recall": 0.875,
+       "px_med": 0.8443263716809126
+      },
+      "3.5-9": {
+       "n": 12,
+       "recall": 0.5,
+       "px_med": 1.002362993341663
+      }
+     },
+     "speed_ms": {
+      "0-1": {
+       "n": 51,
+       "recall": 0.9803921568627451,
+       "px_med": 2.2385670028580953
+      },
+      "1-5": {
+       "n": 96,
+       "recall": 0.96875,
+       "px_med": 2.492447801501534
+      },
+      "5-7": {
+       "n": 55,
+       "recall": 0.9272727272727272,
+       "px_med": 2.555416505308827
+      },
+      "7-11": {
+       "n": 89,
+       "recall": 0.9325842696629213,
+       "px_med": 2.4926984023671843
+      }
+     },
+     "colour": {
+      "orange": {
+       "n": 291,
+       "recall": 0.9518900343642611,
+       "px_med": 2.492447801501534
+      }
+     },
+     "streak_px": {
+      "0-2": {
+       "n": 98,
+       "recall": 0.9693877551020408,
+       "px_med": 1.7103308710347378
+      },
+      "10-30": {
+       "n": 60,
+       "recall": 0.95,
+       "px_med": 2.621688846672127
+      },
+      "2-10": {
+       "n": 102,
+       "recall": 0.9607843137254902,
+       "px_med": 2.492573101934359
+      },
+      "30-10000": {
+       "n": 31,
+       "recall": 0.8709677419354839,
+       "px_med": 3.065445055970074
+      }
+     },
+     "visible": {
+      "0.5-0.8": {
+       "n": 24,
+       "recall": 0.8333333333333334,
+       "px_med": 4.286434569603316
+      },
+      "0.8-1.01": {
+       "n": 267,
+       "recall": 0.9625468164794008,
+       "px_med": 2.3378535636793543
+      }
+     }
+    },
+    "net": {
+     "frames": 600,
+     "fp_per_frame": 0.045,
+     "all": {
+      "all": {
+       "n": 428,
+       "recall": 0.9742990654205608,
+       "px_med": 0.34262025356292725
+      }
+     },
+     "range_m": {
+      "0-1.5": {
+       "n": 380,
+       "recall": 0.9842105263157894,
+       "px_med": 0.33853326737880707
+      },
+      "1.5-2.5": {
+       "n": 18,
+       "recall": 0.9444444444444444,
+       "px_med": 0.5628601312637329
+      },
+      "2.5-3.5": {
+       "n": 12,
+       "recall": 0.9166666666666666,
+       "px_med": 0.25457432866096497
+      },
+      "3.5-9": {
+       "n": 18,
+       "recall": 0.8333333333333334,
+       "px_med": 0.4461255371570587
+      }
+     },
+     "speed_ms": {
+      "0-1": {
+       "n": 88,
+       "recall": 0.9545454545454546,
+       "px_med": 0.2615821957588196
+      },
+      "1-5": {
+       "n": 135,
+       "recall": 0.9925925925925926,
+       "px_med": 0.32529501616954803
+      },
+      "5-7": {
+       "n": 74,
+       "recall": 0.9864864864864865,
+       "px_med": 0.34422293305397034
+      },
+      "7-11": {
+       "n": 131,
+       "recall": 0.9618320610687023,
+       "px_med": 0.4542899429798126
+      }
+     },
+     "colour": {
+      "orange": {
+       "n": 291,
+       "recall": 0.9896907216494846,
+       "px_med": 0.2609054148197174
+      },
+      "white": {
+       "n": 137,
+       "recall": 0.9416058394160584,
+       "px_med": 0.5950666069984436
+      }
+     },
+     "streak_px": {
+      "0-2": {
+       "n": 154,
+       "recall": 0.961038961038961,
+       "px_med": 0.25464507937431335
+      },
+      "10-30": {
+       "n": 89,
+       "recall": 0.9775280898876404,
+       "px_med": 0.44986361265182495
+      },
+      "2-10": {
+       "n": 135,
+       "recall": 0.9925925925925926,
+       "px_med": 0.2755683809518814
+      },
+      "30-10000": {
+       "n": 50,
+       "recall": 0.96,
+       "px_med": 1.1272015571594238
+      }
+     },
+     "visible": {
+      "0.5-0.8": {
+       "n": 36,
+       "recall": 0.8055555555555556,
+       "px_med": 2.368053436279297
+      },
+      "0.8-1.01": {
+       "n": 392,
+       "recall": 0.9897959183673469,
+       "px_med": 0.30711495876312256
+      }
+     }
+    }
+   },
+   "twin": {
+    "colour": {
+     "frames": 600,
+     "fp_per_frame": 2.848333333333333,
+     "all": {
+      "all": {
+       "n": 302,
+       "recall": 0.9271523178807947,
+       "px_med": 1.9593165744006225
+      }
+     },
+     "range_m": {
+      "0-1.5": {
+       "n": 254,
+       "recall": 0.9448818897637795,
+       "px_med": 2.3982538264810636
+      },
+      "1.5-2.5": {
+       "n": 26,
+       "recall": 0.9230769230769231,
+       "px_med": 0.9573938199794121
+      },
+      "2.5-3.5": {
+       "n": 13,
+       "recall": 0.9230769230769231,
+       "px_med": 0.24673249161601862
+      },
+      "3.5-9": {
+       "n": 9,
+       "recall": 0.4444444444444444,
+       "px_med": 0.5483971403720017
+      }
+     },
+     "speed_ms": {
+      "0-1": {
+       "n": 51,
+       "recall": 0.9607843137254902,
+       "px_med": 1.703625858287013
+      },
+      "1-5": {
+       "n": 102,
+       "recall": 0.9607843137254902,
+       "px_med": 2.365630174011053
+      },
+      "5-7": {
+       "n": 61,
+       "recall": 0.9672131147540983,
+       "px_med": 1.8607710260210584
+      },
+      "7-11": {
+       "n": 88,
+       "recall": 0.8409090909090909,
+       "px_med": 1.795067008409239
+      }
+     },
+     "colour": {
+      "orange": {
+       "n": 302,
+       "recall": 0.9271523178807947,
+       "px_med": 1.9593165744006225
+      }
+     },
+     "streak_px": {
+      "0-2": {
+       "n": 102,
+       "recall": 0.9509803921568627,
+       "px_med": 1.3934563535493292
+      },
+      "10-30": {
+       "n": 51,
+       "recall": 0.9607843137254902,
+       "px_med": 1.9255101993353947
+      },
+      "2-10": {
+       "n": 117,
+       "recall": 0.9914529914529915,
+       "px_med": 2.3863299870601966
+      },
+      "30-10000": {
+       "n": 32,
+       "recall": 0.5625,
+       "px_med": 3.028717680304359
+      }
+     },
+     "visible": {
+      "0.5-0.8": {
+       "n": 16,
+       "recall": 0.875,
+       "px_med": 6.120471621768257
+      },
+      "0.8-1.01": {
+       "n": 286,
+       "recall": 0.9300699300699301,
+       "px_med": 1.8318099809251498
+      }
+     }
+    },
+    "net": {
+     "frames": 600,
+     "fp_per_frame": 0.02666666666666667,
+     "all": {
+      "all": {
+       "n": 422,
+       "recall": 0.985781990521327,
+       "px_med": 0.28436823189258575
+      }
+     },
+     "range_m": {
+      "0-1.5": {
+       "n": 347,
+       "recall": 0.9942363112391931,
+       "px_med": 0.28885483741760254
+      },
+      "1.5-2.5": {
+       "n": 44,
+       "recall": 0.9772727272727273,
+       "px_med": 0.23740054666996002
+      },
+      "2.5-3.5": {
+       "n": 15,
+       "recall": 0.9333333333333333,
+       "px_med": 0.22970936447381973
+      },
+      "3.5-9": {
+       "n": 16,
+       "recall": 0.875,
+       "px_med": 0.34005698561668396
+      }
+     },
+     "speed_ms": {
+      "0-1": {
+       "n": 76,
+       "recall": 0.9868421052631579,
+       "px_med": 0.2452424019575119
+      },
+      "1-5": {
+       "n": 140,
+       "recall": 0.9857142857142858,
+       "px_med": 0.2370847389101982
+      },
+      "5-7": {
+       "n": 81,
+       "recall": 1.0,
+       "px_med": 0.3056041896343231
+      },
+      "7-11": {
+       "n": 125,
+       "recall": 0.976,
+       "px_med": 0.36226488649845123
+      }
+     },
+     "colour": {
+      "orange": {
+       "n": 302,
+       "recall": 0.9933774834437086,
+       "px_med": 0.23699980974197388
+      },
+      "white": {
+       "n": 120,
+       "recall": 0.9666666666666667,
+       "px_med": 0.44922199845314026
+      }
+     },
+     "streak_px": {
+      "0-2": {
+       "n": 151,
+       "recall": 0.9867549668874173,
+       "px_med": 0.23092323541641235
+      },
+      "10-30": {
+       "n": 71,
+       "recall": 0.971830985915493,
+       "px_med": 0.4520080089569092
+      },
+      "2-10": {
+       "n": 148,
+       "recall": 1.0,
+       "px_med": 0.2190689891576767
+      },
+      "30-10000": {
+       "n": 52,
+       "recall": 0.9615384615384616,
+       "px_med": 0.8295859098434448
+      }
+     },
+     "visible": {
+      "0.5-0.8": {
+       "n": 22,
+       "recall": 0.9090909090909091,
+       "px_med": 2.9026992321014404
+      },
+      "0.8-1.01": {
+       "n": 400,
+       "recall": 0.99,
+       "px_med": 0.2591467499732971
+      }
+     }
+    }
+   }
+  }
+ }
+}

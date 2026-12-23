@@ -1,0 +1,200 @@
+{
+ "argv": [
+  "--json",
+  "results/arm_loop_rt/heavy.json"
+ ],
+ "platform": "darwin",
+ "results": [
+  {
+   "mode": "off",
+   "load": true,
+   "duty": 1.0,
+   "cpu_threads": 2,
+   "heap": 2000000,
+   "boot": {
+    "policy": "off",
+    "voice_nice": null,
+    "platform": "darwin"
+   },
+   "moves": [
+    {
+     "ticks": 187,
+     "gap_p50_ms": 68.3,
+     "gap_p99_ms": 881.48,
+     "gap_max_ms": 1225.37,
+     "gaps_over_11ms": 179,
+     "gaps_over_15ms": 173,
+     "late_max_ms": 1215.36,
+     "t": 92.51,
+     "what": "right",
+     "rt": {},
+     "contact": {
+      "track_max_mrad": 13.7,
+      "track_joint": "idx61_arm_r_joint1",
+      "torque_max_nm": null,
+      "torque_joint": null,
+      "would_stop_ticks": 0
+     }
+    },
+    {
+     "ticks": 187,
+     "gap_p50_ms": 57.97,
+     "gap_p99_ms": 858.11,
+     "gap_max_ms": 1041.67,
+     "gaps_over_11ms": 166,
+     "gaps_over_15ms": 161,
+     "late_max_ms": 1031.67,
+     "t": 121.53,
+     "what": "right",
+     "rt": {},
+     "contact": {
+      "track_max_mrad": 13.73,
+      "track_joint": "idx61_arm_r_joint1",
+      "torque_max_nm": null,
+      "torque_joint": null,
+      "would_stop_ticks": 0
+     }
+    },
+    {
+     "ticks": 187,
+     "gap_p50_ms": 67.47,
+     "gap_p99_ms": 768.5,
+     "gap_max_ms": 1296.73,
+     "gaps_over_11ms": 174,
+     "gaps_over_15ms": 166,
+     "late_max_ms": 1286.75,
+     "t": 147.43,
+     "what": "right",
+     "rt": {},
+     "contact": {
+      "track_max_mrad": 14.61,
+      "track_joint": "idx61_arm_r_joint1",
+      "torque_max_nm": null,
+      "torque_joint": null,
+      "would_stop_ticks": 0
+     }
+    }
+   ],
+   "servo_gaps": {
+    "moves": 3,
+    "ticks": 561,
+    "gap_p99_ms_worst": 881.48,
+    "gap_max_ms": 1296.73,
+    "gaps_over_11ms": 519,
+    "gaps_over_15ms": 500
+   },
+   "ok": false,
+   "lines": [
+    "[servo] move right 187 ticks: gap p50 68.3 p99 881.5 max 1225.4 ms, 179 over 11 ms, 173 over 15 ms (watchdog); contact (log only) track max 13.7 mrad",
+    "[servo] move right 187 ticks: gap p50 58.0 p99 858.1 max 1041.7 ms, 166 over 11 ms, 161 over 15 ms (watchdog); contact (log only) track max 13.7 mrad",
+    "[servo] move right 187 ticks: gap p50 67.5 p99 768.5 max 1296.7 ms, 174 over 11 ms, 166 over 15 ms (watchdog); contact (log only) track max 14.6 mrad"
+   ]
+  },
+  {
+   "mode": "auto",
+   "load": true,
+   "duty": 1.0,
+   "cpu_threads": 2,
+   "heap": 2000000,
+   "boot": {
+    "policy": "auto",
+    "voice_nice": null,
+    "platform": "darwin",
+    "motion_nice": null,
+    "fifo_allowed": false,
+    "voice_nice_now": 0
+   },
+   "moves": [
+    {
+     "ticks": 187,
+     "gap_p50_ms": 17.31,
+     "gap_p99_ms": 41.41,
+     "gap_max_ms": 50.94,
+     "gaps_over_11ms": 159,
+     "gaps_over_15ms": 120,
+     "late_max_ms": 40.31,
+     "t": 100.08,
+     "what": "right",
+     "rt": {
+      "policy": "auto",
+      "thread": "motion",
+      "nice": 0,
+      "gc_frozen": true,
+      "fifo": false
+     },
+     "contact": {
+      "track_max_mrad": 7.3,
+      "track_joint": "idx61_arm_r_joint1",
+      "torque_max_nm": null,
+      "torque_joint": null,
+      "would_stop_ticks": 0
+     }
+    },
+    {
+     "ticks": 187,
+     "gap_p50_ms": 16.24,
+     "gap_p99_ms": 41.91,
+     "gap_max_ms": 57.9,
+     "gaps_over_11ms": 155,
+     "gaps_over_15ms": 111,
+     "late_max_ms": 39.6,
+     "t": 104.27,
+     "what": "right",
+     "rt": {
+      "policy": "auto",
+      "thread": "motion",
+      "nice": 0,
+      "gc_frozen": true,
+      "fifo": false
+     },
+     "contact": {
+      "track_max_mrad": 7.29,
+      "track_joint": "idx61_arm_r_joint1",
+      "torque_max_nm": null,
+      "torque_joint": null,
+      "would_stop_ticks": 0
+     }
+    },
+    {
+     "ticks": 187,
+     "gap_p50_ms": 16.67,
+     "gap_p99_ms": 56.42,
+     "gap_max_ms": 61.31,
+     "gaps_over_11ms": 165,
+     "gaps_over_15ms": 120,
+     "late_max_ms": 50.67,
+     "t": 108.38,
+     "what": "right",
+     "rt": {
+      "policy": "auto",
+      "thread": "motion",
+      "nice": 0,
+      "gc_frozen": true,
+      "fifo": false
+     },
+     "contact": {
+      "track_max_mrad": 7.31,
+      "track_joint": "idx61_arm_r_joint1",
+      "torque_max_nm": null,
+      "torque_joint": null,
+      "would_stop_ticks": 0
+     }
+    }
+   ],
+   "servo_gaps": {
+    "moves": 3,
+    "ticks": 561,
+    "gap_p99_ms_worst": 56.42,
+    "gap_max_ms": 61.31,
+    "gaps_over_11ms": 479,
+    "gaps_over_15ms": 351
+   },
+   "ok": false,
+   "lines": [
+    "[servo] move right 187 ticks: gap p50 17.3 p99 41.4 max 50.9 ms, 159 over 11 ms, 120 over 15 ms (watchdog); contact (log only) track max 7.3 mrad",
+    "[servo] move right 187 ticks: gap p50 16.2 p99 41.9 max 57.9 ms, 155 over 11 ms, 111 over 15 ms (watchdog); contact (log only) track max 7.3 mrad",
+    "[servo] move right 187 ticks: gap p50 16.7 p99 56.4 max 61.3 ms, 165 over 11 ms, 120 over 15 ms (watchdog); contact (log only) track max 7.3 mrad"
+   ]
+  }
+ ]
+}

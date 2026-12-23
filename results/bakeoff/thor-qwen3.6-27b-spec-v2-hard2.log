@@ -1,0 +1,87 @@
+episode ok  hard/three_items/hothead       6 steps, 0 refused, 33.8s
+episode ok  hard/two_sodas/hothead         5 steps, 0 refused, 23.2s
+episode ok  hard/negation/hothead          5 steps, 0 refused, 28.0s
+episode ok  hard/part_off_menu/hothead     4 steps, 0 refused, 15.6s
+episode ok  hard/drop_item/hothead         5 steps, 0 refused, 25.1s
+episode ok  hard/cancel/hothead            6 steps, 0 refused, 27.2s
+episode ok  hard/distraction/hothead       5 steps, 0 refused, 23.9s
+episode ok  hard/out_of_stock/hothead      8 steps, 1 refused, 54.0s
+episode ok  hard/keeps_failing/hothead     9 steps, 0 refused, 55.1s
+episode BAD hard/swap_one/hothead          6 steps, 0 refused, 33.1s
+    order(items=burger, fries) -> done
+    fetch(item=burger) -> done
+    fetch(item=fries) -> stopped
+    place(item=fry_carton_0, where=tray) -> done
+    hand_over() -> done
+    (no tool)
+    said: Great, because I’ve got nothing better to do. Here’s your food. | Fine, let’s get this over with. | Alright, now for the fries. Try not to change your mind again. | Oh, fantastic. Change your mind again, why don’t you? Fine, soda it is. | Look, I’m not a mind reader, okay? Here’s your burger and fries—take it or leave it. | There. Happy now? Or do you want to change it again?
+episode ok  hard/second_order/hothead      8 steps, 0 refused, 32.9s
+episode ok  hard/chat_then_order/hothead   4 steps, 0 refused, 16.6s
+episode ok  hard/three_items/rookie        6 steps, 0 refused, 34.7s
+episode ok  hard/two_sodas/rookie          5 steps, 0 refused, 21.8s
+episode ok  hard/negation/rookie           5 steps, 0 refused, 22.1s
+episode ok  hard/part_off_menu/rookie      5 steps, 0 refused, 22.5s
+episode ok  hard/drop_item/rookie          5 steps, 0 refused, 18.1s
+episode ok  hard/cancel/rookie             6 steps, 0 refused, 25.8s
+episode ok  hard/distraction/rookie        5 steps, 0 refused, 22.7s
+episode ok  hard/out_of_stock/rookie       9 steps, 0 refused, 62.9s
+episode ok  hard/keeps_failing/rookie      9 steps, 1 refused, 50.8s
+episode ok  hard/swap_one/rookie           8 steps, 0 refused, 43.0s
+episode ok  hard/second_order/rookie       8 steps, 0 refused, 33.2s
+episode ok  hard/chat_then_order/rookie    4 steps, 0 refused, 19.0s
+episode ok  hard/three_items/slacker       6 steps, 0 refused, 27.5s
+episode ok  hard/two_sodas/slacker         5 steps, 0 refused, 18.6s
+episode ok  hard/negation/slacker          5 steps, 0 refused, 20.9s
+episode ok  hard/part_off_menu/slacker     4 steps, 0 refused, 13.6s
+episode ok  hard/drop_item/slacker         6 steps, 0 refused, 15.7s
+episode ok  hard/cancel/slacker            6 steps, 0 refused, 22.2s
+episode ok  hard/distraction/slacker       5 steps, 0 refused, 17.5s
+episode ok  hard/out_of_stock/slacker      6 steps, 0 refused, 32.2s
+episode ok  hard/keeps_failing/slacker     8 steps, 0 refused, 39.4s
+episode ok  hard/swap_one/slacker          8 steps, 0 refused, 33.8s
+episode ok  hard/second_order/slacker      8 steps, 0 refused, 26.1s
+episode ok  hard/chat_then_order/slacker   4 steps, 0 refused, 11.7s
+{
+ "situations": 0,
+ "call_ok": null,
+ "say_ok": null,
+ "by_category": {},
+ "by_persona": {
+  "hothead": null,
+  "rookie": null,
+  "slacker": null
+ },
+ "latency_median_s": null,
+ "latency_p90_s": null,
+ "tool_call_latency_median_s": null,
+ "tokens_out_mean": null,
+ "errors": 0,
+ "hit_token_cap": 0,
+ "episodes": 0,
+ "episode_ok": null,
+ "episode_refused_calls": 0,
+ "hard_episodes": 36,
+ "hard_episode_ok": 0.972,
+ "hard_by_kind": {
+  "three_items": "3/3",
+  "two_sodas": "3/3",
+  "negation": "3/3",
+  "part_off_menu": "3/3",
+  "drop_item": "3/3",
+  "cancel": "3/3",
+  "distraction": "3/3",
+  "out_of_stock": "3/3",
+  "keeps_failing": "3/3",
+  "swap_one": "2/3",
+  "second_order": "3/3",
+  "chat_then_order": "3/3"
+ },
+ "hard_seconds_mean": 28.5,
+ "model": "local",
+ "url": "http://127.0.0.1:18090/v1/chat/completions",
+ "extra": {
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  }
+ }
+}

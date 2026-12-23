@@ -1,0 +1,1847 @@
+{
+ "spec": {
+  "success": {
+   "today_legs_pass_gate": 48,
+   "curobo_legs_planned": 48,
+   "curobo_legs_pass_gate": 48,
+   "legs": 48,
+   "holds_not_planned": 0,
+   "PASS": true
+  },
+  "gate_pass_rate": {
+   "value": 1.0,
+   "min": 0.95,
+   "PASS": true
+  },
+  "p95_plan_ms": {
+   "value": 197.6,
+   "p50": 18.1,
+   "max": 100.0,
+   "PASS": false
+  },
+  "speed_cap": {
+   "over_cap_legs": 0,
+   "cap_rad_s": 0.3,
+   "note": "info: the real run re-times to the cap anyway (timing.py / TOPP-RA)"
+  },
+  "servo_rules": {
+   "legs_the_servo_would_refuse": 0,
+   "todays_legs_the_servo_would_refuse": 0,
+   "note": "info: roplay.robot.safety.position_violations on every plan sample (safe ranges, sum_abs_max wrist rule); our gate checks clearance only"
+  },
+  "looks": {
+   "live11__right": {
+    "today_rehearsal_ok": true,
+    "curobo_all_legs_pass_gate": true
+   },
+   "live13__right": {
+    "today_rehearsal_ok": false,
+    "curobo_all_legs_pass_gate": true
+   },
+   "live14__right": {
+    "today_rehearsal_ok": true,
+    "curobo_all_legs_pass_gate": true
+   },
+   "live15__right": {
+    "today_rehearsal_ok": true,
+    "curobo_all_legs_pass_gate": true
+   },
+   "live16__right": {
+    "today_rehearsal_ok": true,
+    "curobo_all_legs_pass_gate": true
+   },
+   "live17__right": {
+    "today_rehearsal_ok": true,
+    "curobo_all_legs_pass_gate": true
+   },
+   "live18__right": {
+    "today_rehearsal_ok": false,
+    "curobo_all_legs_pass_gate": true
+   },
+   "live2__right": {
+    "today_rehearsal_ok": true,
+    "curobo_all_legs_pass_gate": true
+   },
+   "live3__right": {
+    "today_rehearsal_ok": true,
+    "curobo_all_legs_pass_gate": true
+   },
+   "live4__right": {
+    "today_rehearsal_ok": true,
+    "curobo_all_legs_pass_gate": true
+   },
+   "live5__right": {
+    "today_rehearsal_ok": true,
+    "curobo_all_legs_pass_gate": true
+   },
+   "live6__right": {
+    "today_rehearsal_ok": true,
+    "curobo_all_legs_pass_gate": true
+   },
+   "live7__right": {
+    "today_rehearsal_ok": true,
+    "curobo_all_legs_pass_gate": true
+   },
+   "live9__right": {
+    "today_rehearsal_ok": true,
+    "curobo_all_legs_pass_gate": true
+   }
+  },
+  "PASS": false,
+  "planned_with": {
+   "live11__right": {
+    "api": "v0.9 MotionPlanner.plan_cspace",
+    "act_dist": 0.02,
+    "opt_act": 0.03,
+    "graph": "prm",
+    "fit": "15:24",
+    "trajopt_seeds": 2,
+    "unseen": "voxel",
+    "attempts": 4,
+    "graph_attempt": 1,
+    "hold_below": null,
+    "held": true
+   },
+   "live13__right": {
+    "api": null,
+    "act_dist": 0.02,
+    "opt_act": 0.03,
+    "graph": "prm",
+    "fit": "15:24",
+    "trajopt_seeds": 2,
+    "unseen": "voxel",
+    "attempts": 4,
+    "graph_attempt": 1,
+    "hold_below": null,
+    "held": true
+   },
+   "live14__right": {
+    "api": "v0.9 MotionPlanner.plan_cspace",
+    "act_dist": 0.02,
+    "opt_act": 0.03,
+    "graph": "prm",
+    "fit": "15:24",
+    "trajopt_seeds": 2,
+    "unseen": "voxel",
+    "attempts": 4,
+    "graph_attempt": 1,
+    "hold_below": null,
+    "held": true
+   },
+   "live15__right": {
+    "api": "v0.9 MotionPlanner.plan_cspace",
+    "act_dist": 0.02,
+    "opt_act": 0.03,
+    "graph": "prm",
+    "fit": "15:24",
+    "trajopt_seeds": 2,
+    "unseen": "voxel",
+    "attempts": 4,
+    "graph_attempt": 1,
+    "hold_below": null,
+    "held": true
+   },
+   "live16__right": {
+    "api": "v0.9 MotionPlanner.plan_cspace",
+    "act_dist": 0.02,
+    "opt_act": 0.03,
+    "graph": "prm",
+    "fit": "15:24",
+    "trajopt_seeds": 2,
+    "unseen": "voxel",
+    "attempts": 4,
+    "graph_attempt": 1,
+    "hold_below": null,
+    "held": true
+   },
+   "live17__right": {
+    "api": "v0.9 MotionPlanner.plan_cspace",
+    "act_dist": 0.02,
+    "opt_act": 0.03,
+    "graph": "prm",
+    "fit": "15:24",
+    "trajopt_seeds": 2,
+    "unseen": "voxel",
+    "attempts": 4,
+    "graph_attempt": 1,
+    "hold_below": null,
+    "held": true
+   },
+   "live18__right": {
+    "api": null,
+    "act_dist": 0.02,
+    "opt_act": 0.03,
+    "graph": "prm",
+    "fit": "15:24",
+    "trajopt_seeds": 2,
+    "unseen": "voxel",
+    "attempts": 4,
+    "graph_attempt": 1,
+    "hold_below": null,
+    "held": true
+   },
+   "live2__right": {
+    "api": "v0.9 MotionPlanner.plan_cspace",
+    "act_dist": 0.02,
+    "opt_act": 0.03,
+    "graph": "prm",
+    "fit": "15:24",
+    "trajopt_seeds": 2,
+    "unseen": "voxel",
+    "attempts": 4,
+    "graph_attempt": 1,
+    "hold_below": null,
+    "held": true
+   },
+   "live3__right": {
+    "api": "v0.9 MotionPlanner.plan_cspace",
+    "act_dist": 0.02,
+    "opt_act": 0.03,
+    "graph": "prm",
+    "fit": "15:24",
+    "trajopt_seeds": 2,
+    "unseen": "voxel",
+    "attempts": 4,
+    "graph_attempt": 1,
+    "hold_below": null,
+    "held": true
+   },
+   "live4__right": {
+    "api": "v0.9 MotionPlanner.plan_cspace",
+    "act_dist": 0.02,
+    "opt_act": 0.03,
+    "graph": "prm",
+    "fit": "15:24",
+    "trajopt_seeds": 2,
+    "unseen": "voxel",
+    "attempts": 4,
+    "graph_attempt": 1,
+    "hold_below": null,
+    "held": true
+   },
+   "live5__right": {
+    "api": "v0.9 MotionPlanner.plan_cspace",
+    "act_dist": 0.02,
+    "opt_act": 0.03,
+    "graph": "prm",
+    "fit": "15:24",
+    "trajopt_seeds": 2,
+    "unseen": "voxel",
+    "attempts": 4,
+    "graph_attempt": 1,
+    "hold_below": null,
+    "held": true
+   },
+   "live6__right": {
+    "api": "v0.9 MotionPlanner.plan_cspace",
+    "act_dist": 0.02,
+    "opt_act": 0.03,
+    "graph": "prm",
+    "fit": "15:24",
+    "trajopt_seeds": 2,
+    "unseen": "voxel",
+    "attempts": 4,
+    "graph_attempt": 1,
+    "hold_below": null,
+    "held": true
+   },
+   "live7__right": {
+    "api": "v0.9 MotionPlanner.plan_cspace",
+    "act_dist": 0.02,
+    "opt_act": 0.03,
+    "graph": "prm",
+    "fit": "15:24",
+    "trajopt_seeds": 2,
+    "unseen": "voxel",
+    "attempts": 4,
+    "graph_attempt": 1,
+    "hold_below": null,
+    "held": true
+   },
+   "live9__right": {
+    "api": "v0.9 MotionPlanner.plan_cspace",
+    "act_dist": 0.02,
+    "opt_act": 0.03,
+    "graph": "prm",
+    "fit": "15:24",
+    "trajopt_seeds": 2,
+    "unseen": "voxel",
+    "attempts": 4,
+    "graph_attempt": 1,
+    "hold_below": null,
+    "held": true
+   }
+  }
+ },
+ "legs": [
+  {
+   "look": "live11__right",
+   "k": 0,
+   "stage": "pick:reach",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 4.74,
+   "skills_path_rad": 3.136,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 21.2,
+   "plan_p50_ms": 19.0,
+   "plan_p95_ms": 19.4,
+   "warm_s": 19.9,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 4.6,
+   "path_rad": 3.136,
+   "min_world_m": [
+    0.0787,
+    "arm_r_link5|table_work"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live11__right",
+   "k": 1,
+   "stage": "discard:carry",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 5.12,
+   "skills_path_rad": 3.841,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 48.1,
+   "plan_p50_ms": 41.7,
+   "plan_p95_ms": 49.0,
+   "warm_s": 9.8,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.284,
+   "over_cap": false,
+   "duration_s": 4.2,
+   "path_rad": 3.244,
+   "min_world_m": [
+    0.0719,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": [
+    0.028,
+    "arm_r_link3|body_link5"
+   ],
+   "min_unseen_m": null
+  },
+  {
+   "look": "live11__right",
+   "k": 2,
+   "stage": "discard:retreat",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 10.43,
+   "skills_path_rad": 7.71,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 17.8,
+   "plan_p50_ms": 15.7,
+   "plan_p95_ms": 16.1,
+   "warm_s": 4.0,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 4.46,
+   "path_rad": 5.009,
+   "min_world_m": [
+    0.0612,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live11__right",
+   "k": 3,
+   "stage": "home",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 0.8,
+   "skills_path_rad": 0.0,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 16.5,
+   "plan_p50_ms": 17.5,
+   "plan_p95_ms": 18.9,
+   "warm_s": 0.0,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": 27.4,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.0,
+   "over_cap": false,
+   "duration_s": 0.04,
+   "path_rad": 0.0,
+   "min_world_m": [
+    0.0667,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live14__right",
+   "k": 0,
+   "stage": "pick:reach",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 8.65,
+   "skills_path_rad": 7.736,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 20.6,
+   "plan_p50_ms": 59.8,
+   "plan_p95_ms": 105.1,
+   "warm_s": 4.0,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 7.82,
+   "path_rad": 7.102,
+   "min_world_m": [
+    0.0779,
+    "arm_r_link5|table_work"
+   ],
+   "min_self_m": [
+    0.0257,
+    "arm_l_link7|gripper_r_inner_link4"
+   ],
+   "min_unseen_m": null
+  },
+  {
+   "look": "live14__right",
+   "k": 1,
+   "stage": "discard:carry",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 3.36,
+   "skills_path_rad": 2.703,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 15.4,
+   "plan_p50_ms": 13.5,
+   "plan_p95_ms": 13.8,
+   "warm_s": 8.5,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.284,
+   "over_cap": false,
+   "duration_s": 2.21,
+   "path_rad": 2.277,
+   "min_world_m": [
+    0.0797,
+    "gripper_r_inner_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live14__right",
+   "k": 2,
+   "stage": "discard:retreat",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 10.67,
+   "skills_path_rad": 8.133,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 332.5,
+   "plan_p50_ms": 197.1,
+   "plan_p95_ms": 222.7,
+   "warm_s": 4.2,
+   "ok_each": "20/20",
+   "attempts": [
+    2
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 9.62,
+   "path_rad": 7.88,
+   "min_world_m": [
+    0.069,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": [
+    0.0252,
+    "gripper_l_camera_link|gripper_r_inner_link4"
+   ],
+   "min_unseen_m": null
+  },
+  {
+   "look": "live14__right",
+   "k": 3,
+   "stage": "home",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 0.8,
+   "skills_path_rad": 0.0,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 16.3,
+   "plan_p50_ms": 16.4,
+   "plan_p95_ms": 16.6,
+   "warm_s": 0.0,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": 26.9,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.0,
+   "over_cap": false,
+   "duration_s": 0.04,
+   "path_rad": 0.0,
+   "min_world_m": [
+    0.0689,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live15__right",
+   "k": 0,
+   "stage": "pick:reach",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 6.92,
+   "skills_path_rad": 5.362,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 329.3,
+   "plan_p50_ms": 233.7,
+   "plan_p95_ms": 254.9,
+   "warm_s": 4.3,
+   "ok_each": "20/20",
+   "attempts": [
+    2
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 4.48,
+   "path_rad": 3.791,
+   "min_world_m": [
+    0.0357,
+    "gripper_r_outer_link4|table_work"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live15__right",
+   "k": 1,
+   "stage": "discard:carry",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 3.72,
+   "skills_path_rad": 2.734,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 19.3,
+   "plan_p50_ms": 16.8,
+   "plan_p95_ms": 17.2,
+   "warm_s": 4.3,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 2.63,
+   "path_rad": 2.301,
+   "min_world_m": [
+    0.0398,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live15__right",
+   "k": 2,
+   "stage": "discard:retreat",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 4.67,
+   "skills_path_rad": 4.079,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 18.0,
+   "plan_p50_ms": 15.6,
+   "plan_p95_ms": 16.0,
+   "warm_s": 4.3,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 3.21,
+   "path_rad": 3.894,
+   "min_world_m": [
+    0.0534,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live15__right",
+   "k": 3,
+   "stage": "home",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 0.8,
+   "skills_path_rad": 0.0,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 16.5,
+   "plan_p50_ms": 17.4,
+   "plan_p95_ms": 19.0,
+   "warm_s": 0.0,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": 27.0,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.0,
+   "over_cap": false,
+   "duration_s": 0.04,
+   "path_rad": 0.0,
+   "min_world_m": [
+    0.0673,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live16__right",
+   "k": 0,
+   "stage": "pick:reach",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 8.53,
+   "skills_path_rad": 5.507,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 16.8,
+   "plan_p50_ms": 14.8,
+   "plan_p95_ms": 15.1,
+   "warm_s": 4.3,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 3.56,
+   "path_rad": 3.925,
+   "min_world_m": [
+    0.0736,
+    "gripper_r_outer_link4|table_work"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live16__right",
+   "k": 1,
+   "stage": "discard:carry",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 2.93,
+   "skills_path_rad": 1.982,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 18.4,
+   "plan_p50_ms": 15.7,
+   "plan_p95_ms": 16.1,
+   "warm_s": 8.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.284,
+   "over_cap": false,
+   "duration_s": 2.12,
+   "path_rad": 1.514,
+   "min_world_m": [
+    0.0474,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live16__right",
+   "k": 2,
+   "stage": "discard:retreat",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 11.71,
+   "skills_path_rad": 7.756,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 17.5,
+   "plan_p50_ms": 15.5,
+   "plan_p95_ms": 16.0,
+   "warm_s": 4.5,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 4.21,
+   "path_rad": 4.287,
+   "min_world_m": [
+    0.0627,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live16__right",
+   "k": 3,
+   "stage": "home",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 0.8,
+   "skills_path_rad": 0.0,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 16.4,
+   "plan_p50_ms": 17.4,
+   "plan_p95_ms": 19.0,
+   "warm_s": 0.0,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": 27.6,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.0,
+   "over_cap": false,
+   "duration_s": 0.04,
+   "path_rad": 0.0,
+   "min_world_m": [
+    0.0664,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live17__right",
+   "k": 0,
+   "stage": "pick:reach",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 6.61,
+   "skills_path_rad": 3.34,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 24.6,
+   "plan_p50_ms": 21.6,
+   "plan_p95_ms": 21.9,
+   "warm_s": 4.5,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 5.79,
+   "path_rad": 2.798,
+   "min_world_m": [
+    0.0363,
+    "arm_r_link5|table_work"
+   ],
+   "min_self_m": [
+    0.0329,
+    "arm_r_link3|body_link5"
+   ],
+   "min_unseen_m": null
+  },
+  {
+   "look": "live17__right",
+   "k": 1,
+   "stage": "discard:carry",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 3.13,
+   "skills_path_rad": 1.681,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 26.6,
+   "plan_p50_ms": 23.5,
+   "plan_p95_ms": 23.7,
+   "warm_s": 6.2,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 1.43,
+   "path_rad": 1.364,
+   "min_world_m": [
+    0.0429,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": [
+    0.0284,
+    "arm_r_link3|body_link5"
+   ],
+   "min_unseen_m": null
+  },
+  {
+   "look": "live17__right",
+   "k": 2,
+   "stage": "discard:retreat",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 8.78,
+   "skills_path_rad": 5.985,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 17.8,
+   "plan_p50_ms": 16.0,
+   "plan_p95_ms": 16.3,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 5.36,
+   "path_rad": 3.818,
+   "min_world_m": [
+    0.0587,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live17__right",
+   "k": 3,
+   "stage": "home",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 0.8,
+   "skills_path_rad": 0.0,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 16.4,
+   "plan_p50_ms": 17.5,
+   "plan_p95_ms": 19.1,
+   "warm_s": 0.0,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": 27.8,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.0,
+   "over_cap": false,
+   "duration_s": 0.04,
+   "path_rad": 0.0,
+   "min_world_m": [
+    0.0665,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live2__right",
+   "k": 0,
+   "stage": "pick:reach",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 8.44,
+   "skills_path_rad": 4.017,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 23.3,
+   "plan_p50_ms": 20.8,
+   "plan_p95_ms": 21.0,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 5.82,
+   "path_rad": 2.817,
+   "min_world_m": [
+    0.0362,
+    "arm_r_link5|table_work"
+   ],
+   "min_self_m": [
+    0.0355,
+    "arm_r_link3|body_link5"
+   ],
+   "min_unseen_m": null
+  },
+  {
+   "look": "live2__right",
+   "k": 1,
+   "stage": "discard:carry",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 4.54,
+   "skills_path_rad": 2.475,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 22.2,
+   "plan_p50_ms": 19.4,
+   "plan_p95_ms": 19.7,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.282,
+   "over_cap": false,
+   "duration_s": 1.67,
+   "path_rad": 1.609,
+   "min_world_m": [
+    0.0699,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": [
+    0.035,
+    "arm_r_link3|body_link5"
+   ],
+   "min_unseen_m": null
+  },
+  {
+   "look": "live2__right",
+   "k": 2,
+   "stage": "discard:retreat",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 10.93,
+   "skills_path_rad": 6.999,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 17.7,
+   "plan_p50_ms": 15.5,
+   "plan_p95_ms": 15.7,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 4.55,
+   "path_rad": 3.852,
+   "min_world_m": [
+    0.0623,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live2__right",
+   "k": 3,
+   "stage": "home",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 0.8,
+   "skills_path_rad": 0.0,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 16.3,
+   "plan_p50_ms": 17.5,
+   "plan_p95_ms": 19.0,
+   "warm_s": 0.0,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": 27.1,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.0,
+   "over_cap": false,
+   "duration_s": 0.04,
+   "path_rad": 0.0,
+   "min_world_m": [
+    0.0741,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live3__right",
+   "k": 0,
+   "stage": "pick:reach",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 8.37,
+   "skills_path_rad": 3.997,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 23.2,
+   "plan_p50_ms": 20.7,
+   "plan_p95_ms": 20.9,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 5.84,
+   "path_rad": 2.807,
+   "min_world_m": [
+    0.0362,
+    "arm_r_link5|table_work"
+   ],
+   "min_self_m": [
+    0.0349,
+    "arm_r_link3|body_link5"
+   ],
+   "min_unseen_m": null
+  },
+  {
+   "look": "live3__right",
+   "k": 1,
+   "stage": "discard:carry",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 4.14,
+   "skills_path_rad": 2.048,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 23.0,
+   "plan_p50_ms": 19.9,
+   "plan_p95_ms": 20.2,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 1.52,
+   "path_rad": 1.454,
+   "min_world_m": [
+    0.0413,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": [
+    0.0335,
+    "arm_r_link3|body_link5"
+   ],
+   "min_unseen_m": null
+  },
+  {
+   "look": "live3__right",
+   "k": 2,
+   "stage": "discard:retreat",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 10.03,
+   "skills_path_rad": 6.526,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 17.4,
+   "plan_p50_ms": 15.4,
+   "plan_p95_ms": 15.9,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 5.13,
+   "path_rad": 3.893,
+   "min_world_m": [
+    0.0638,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live3__right",
+   "k": 3,
+   "stage": "home",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 0.8,
+   "skills_path_rad": 0.0,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 16.3,
+   "plan_p50_ms": 17.4,
+   "plan_p95_ms": 18.9,
+   "warm_s": 0.0,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": 26.6,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.0,
+   "over_cap": false,
+   "duration_s": 0.04,
+   "path_rad": 0.0,
+   "min_world_m": [
+    0.0777,
+    "arm_r_link5|table_work"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live4__right",
+   "k": 0,
+   "stage": "pick:reach",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 6.94,
+   "skills_path_rad": 5.161,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 414.7,
+   "plan_p50_ms": 244.2,
+   "plan_p95_ms": 254.8,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    2
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 4.01,
+   "path_rad": 3.746,
+   "min_world_m": [
+    0.0379,
+    "gripper_r_outer_link4|table_work"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live4__right",
+   "k": 1,
+   "stage": "discard:carry",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 3.19,
+   "skills_path_rad": 2.48,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 25.5,
+   "plan_p50_ms": 22.9,
+   "plan_p95_ms": 23.3,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 2.04,
+   "path_rad": 2.005,
+   "min_world_m": [
+    0.0413,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live4__right",
+   "k": 2,
+   "stage": "discard:retreat",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 4.82,
+   "skills_path_rad": 4.132,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 22.2,
+   "plan_p50_ms": 19.5,
+   "plan_p95_ms": 19.9,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 3.22,
+   "path_rad": 3.921,
+   "min_world_m": [
+    0.0552,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live4__right",
+   "k": 3,
+   "stage": "home",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 0.8,
+   "skills_path_rad": 0.0,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 16.4,
+   "plan_p50_ms": 17.1,
+   "plan_p95_ms": 18.2,
+   "warm_s": 0.0,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": 26.6,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.0,
+   "over_cap": false,
+   "duration_s": 0.04,
+   "path_rad": 0.0,
+   "min_world_m": [
+    0.0565,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live5__right",
+   "k": 0,
+   "stage": "pick:reach",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 6.95,
+   "skills_path_rad": 5.274,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 25.8,
+   "plan_p50_ms": 22.5,
+   "plan_p95_ms": 22.9,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.284,
+   "over_cap": false,
+   "duration_s": 4.4,
+   "path_rad": 3.872,
+   "min_world_m": [
+    0.0384,
+    "gripper_r_outer_link4|table_work"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live5__right",
+   "k": 1,
+   "stage": "discard:carry",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 3.34,
+   "skills_path_rad": 2.539,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 26.6,
+   "plan_p50_ms": 23.1,
+   "plan_p95_ms": 23.5,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 2.23,
+   "path_rad": 2.148,
+   "min_world_m": [
+    0.044,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live5__right",
+   "k": 2,
+   "stage": "discard:retreat",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 4.72,
+   "skills_path_rad": 4.124,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 20.4,
+   "plan_p50_ms": 17.9,
+   "plan_p95_ms": 18.2,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 3.25,
+   "path_rad": 3.913,
+   "min_world_m": [
+    0.0551,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live5__right",
+   "k": 3,
+   "stage": "home",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 0.8,
+   "skills_path_rad": 0.0,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 16.8,
+   "plan_p50_ms": 16.9,
+   "plan_p95_ms": 18.9,
+   "warm_s": 0.0,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": 27.2,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.0,
+   "over_cap": false,
+   "duration_s": 0.04,
+   "path_rad": 0.0,
+   "min_world_m": [
+    0.057,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live6__right",
+   "k": 0,
+   "stage": "pick:reach",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 8.35,
+   "skills_path_rad": 5.231,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 19.3,
+   "plan_p50_ms": 16.9,
+   "plan_p95_ms": 17.3,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 4.54,
+   "path_rad": 3.312,
+   "min_world_m": [
+    0.0727,
+    "gripper_r_outer_link4|table_work"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live6__right",
+   "k": 1,
+   "stage": "discard:carry",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 2.82,
+   "skills_path_rad": 1.727,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 58.1,
+   "plan_p50_ms": 50.4,
+   "plan_p95_ms": 64.0,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 1.56,
+   "path_rad": 1.54,
+   "min_world_m": [
+    0.0493,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live6__right",
+   "k": 2,
+   "stage": "discard:retreat",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 11.33,
+   "skills_path_rad": 7.557,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 17.9,
+   "plan_p50_ms": 15.5,
+   "plan_p95_ms": 15.8,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 4.24,
+   "path_rad": 4.113,
+   "min_world_m": [
+    0.0557,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live6__right",
+   "k": 3,
+   "stage": "home",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 0.8,
+   "skills_path_rad": 0.0,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 16.4,
+   "plan_p50_ms": 17.5,
+   "plan_p95_ms": 19.1,
+   "warm_s": 0.0,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": 27.4,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.0,
+   "over_cap": false,
+   "duration_s": 0.04,
+   "path_rad": 0.0,
+   "min_world_m": [
+    0.057,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live7__right",
+   "k": 0,
+   "stage": "pick:reach",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 6.13,
+   "skills_path_rad": 2.86,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 24.4,
+   "plan_p50_ms": 21.5,
+   "plan_p95_ms": 21.8,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 5.79,
+   "path_rad": 2.86,
+   "min_world_m": [
+    0.0381,
+    "arm_r_link5|table_work"
+   ],
+   "min_self_m": [
+    0.0343,
+    "arm_r_link4|body_link5"
+   ],
+   "min_unseen_m": null
+  },
+  {
+   "look": "live7__right",
+   "k": 1,
+   "stage": "discard:carry",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 4.68,
+   "skills_path_rad": 3.942,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 50.2,
+   "plan_p50_ms": 44.8,
+   "plan_p95_ms": 106.3,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 3.75,
+   "path_rad": 3.256,
+   "min_world_m": [
+    0.046,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": [
+    0.0119,
+    "arm_r_link4|body_link5"
+   ],
+   "min_unseen_m": null
+  },
+  {
+   "look": "live7__right",
+   "k": 2,
+   "stage": "discard:retreat",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 9.46,
+   "skills_path_rad": 7.267,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 17.9,
+   "plan_p50_ms": 15.5,
+   "plan_p95_ms": 16.1,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 5.07,
+   "path_rad": 4.915,
+   "min_world_m": [
+    0.0507,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live7__right",
+   "k": 3,
+   "stage": "home",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 0.8,
+   "skills_path_rad": 0.0,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 16.4,
+   "plan_p50_ms": 17.4,
+   "plan_p95_ms": 19.1,
+   "warm_s": 0.0,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": 27.3,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.0,
+   "over_cap": false,
+   "duration_s": 0.04,
+   "path_rad": 0.0,
+   "min_world_m": [
+    0.057,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live9__right",
+   "k": 0,
+   "stage": "pick:reach",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 6.81,
+   "skills_path_rad": 5.317,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 25.7,
+   "plan_p50_ms": 22.6,
+   "plan_p95_ms": 23.0,
+   "warm_s": 4.6,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.284,
+   "over_cap": false,
+   "duration_s": 4.38,
+   "path_rad": 3.895,
+   "min_world_m": [
+    0.0384,
+    "gripper_r_outer_link4|table_work"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live9__right",
+   "k": 1,
+   "stage": "discard:carry",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 3.53,
+   "skills_path_rad": 2.7,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 19.1,
+   "plan_p50_ms": 16.7,
+   "plan_p95_ms": 17.2,
+   "warm_s": 4.5,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 2.4,
+   "path_rad": 2.275,
+   "min_world_m": [
+    0.045,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live9__right",
+   "k": 2,
+   "stage": "discard:retreat",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 4.87,
+   "skills_path_rad": 4.138,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 17.7,
+   "plan_p50_ms": 15.6,
+   "plan_p95_ms": 16.0,
+   "warm_s": 4.4,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": null,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.285,
+   "over_cap": false,
+   "duration_s": 3.3,
+   "path_rad": 3.923,
+   "min_world_m": [
+    0.0572,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  },
+  {
+   "look": "live9__right",
+   "k": 3,
+   "stage": "home",
+   "today_gate_ok": true,
+   "curobo_ok": true,
+   "skills_duration_s": 0.8,
+   "skills_path_rad": 0.0,
+   "skills_servo_refuses": null,
+   "plan_first_ms": 16.3,
+   "plan_p50_ms": 17.3,
+   "plan_p95_ms": 19.0,
+   "warm_s": 0.0,
+   "ok_each": "20/20",
+   "attempts": [
+    1
+   ],
+   "world_ms": 26.7,
+   "servo_refuses": null,
+   "gate_ok": true,
+   "violations": [],
+   "vmax_rad_s": 0.0,
+   "over_cap": false,
+   "duration_s": 0.04,
+   "path_rad": 0.0,
+   "min_world_m": [
+    0.0664,
+    "gripper_r_outer_link4|bin"
+   ],
+   "min_self_m": null,
+   "min_unseen_m": null
+  }
+ ]
+}

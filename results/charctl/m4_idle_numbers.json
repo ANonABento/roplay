@@ -1,0 +1,260 @@
+{
+ "registry": "/home/rlwrld-us-01/roplay_data/gestures/registry_vendor_full",
+ "idle": {
+  "vendor_idle_v1": {
+   "duration_s": 11.44,
+   "joints": {
+    "idx11_head_joint1": {
+     "from_start_min": -0.4741,
+     "from_start_max": 0.4161,
+     "p2p": 0.8902,
+     "rms": 0.303,
+     "peak_speed": 0.9,
+     "fft_top_periods_s": [
+      11.44,
+      5.72,
+      2.86
+     ]
+    },
+    "idx12_head_joint2": {
+     "from_start_min": -0.04,
+     "from_start_max": 0.0681,
+     "p2p": 0.1081,
+     "rms": 0.0274,
+     "peak_speed": 0.15,
+     "fft_top_periods_s": [
+      11.44,
+      5.72,
+      3.81
+     ]
+    },
+    "idx13_head_joint3": {
+     "from_start_min": -0.0192,
+     "from_start_max": 0.1374,
+     "p2p": 0.1566,
+     "rms": 0.0573,
+     "peak_speed": 0.405,
+     "fft_top_periods_s": [
+      11.44,
+      5.72,
+      3.81
+     ]
+    }
+   },
+   "still_spans_s": [
+    [
+     0.0,
+     0.6
+    ],
+    [
+     1.82,
+     0.28
+    ],
+    [
+     4.16,
+     0.86
+    ],
+    [
+     6.03,
+     0.45
+    ],
+    [
+     8.91,
+     0.41
+    ],
+    [
+     10.85,
+     0.59
+    ]
+   ]
+  }
+ },
+ "waist": {
+  "vendor_wave_one_hand": {
+   "idx01_body_joint1": {
+    "from_start_min": -0.0033,
+    "from_start_max": 0.0006,
+    "p2p": 0.0039,
+    "rms": 0.0011,
+    "peak_speed": 0.01,
+    "fft_top_periods_s": [
+     1.92,
+     3.85,
+     1.28
+    ]
+   },
+   "idx02_body_joint2": {
+    "from_start_min": 0.0,
+    "from_start_max": 0.0111,
+    "p2p": 0.0111,
+    "rms": 0.0039,
+    "peak_speed": 0.015,
+    "fft_top_periods_s": [
+     3.85,
+     1.92,
+     1.28
+    ]
+   },
+   "idx03_body_joint3": {
+    "from_start_min": -0.0077,
+    "from_start_max": 0.0027,
+    "p2p": 0.0104,
+    "rms": 0.0033,
+    "peak_speed": 0.02,
+    "fft_top_periods_s": [
+     3.85,
+     1.92,
+     1.28
+    ]
+   },
+   "idx04_body_joint4": {
+    "from_start_min": -0.0076,
+    "from_start_max": 0.0012,
+    "p2p": 0.0088,
+    "rms": 0.0027,
+    "peak_speed": 0.02,
+    "fft_top_periods_s": [
+     3.85,
+     1.92,
+     1.28
+    ]
+   },
+   "idx05_body_joint5": {
+    "from_start_min": -0.0014,
+    "from_start_max": 0.0112,
+    "p2p": 0.0126,
+    "rms": 0.0031,
+    "peak_speed": 0.03,
+    "fft_top_periods_s": [
+     1.92,
+     1.28,
+     3.85
+    ]
+   }
+  },
+  "vendor_wave_two_hand": {
+   "idx01_body_joint1": {
+    "from_start_min": -0.0008,
+    "from_start_max": 0.0455,
+    "p2p": 0.0463,
+    "rms": 0.0177,
+    "peak_speed": 0.04,
+    "fft_top_periods_s": [
+     5.47,
+     2.73,
+     1.82
+    ]
+   },
+   "idx02_body_joint2": {
+    "from_start_min": -0.0564,
+    "from_start_max": 0.0004,
+    "p2p": 0.0568,
+    "rms": 0.0209,
+    "peak_speed": 0.05,
+    "fft_top_periods_s": [
+     5.47,
+     2.73,
+     1.82
+    ]
+   },
+   "idx03_body_joint3": {
+    "from_start_min": -0.0108,
+    "from_start_max": 0.0024,
+    "p2p": 0.0132,
+    "rms": 0.0042,
+    "peak_speed": 0.025,
+    "fft_top_periods_s": [
+     5.47,
+     1.82,
+     2.73
+    ]
+   },
+   "idx04_body_joint4": {
+    "from_start_min": -0.0049,
+    "from_start_max": 0.0085,
+    "p2p": 0.0134,
+    "rms": 0.004,
+    "peak_speed": 0.025,
+    "fft_top_periods_s": [
+     5.47,
+     1.82,
+     2.73
+    ]
+   },
+   "idx05_body_joint5": {
+    "from_start_min": -0.0062,
+    "from_start_max": 0.0033,
+    "p2p": 0.0095,
+    "rms": 0.0023,
+    "peak_speed": 0.05,
+    "fft_top_periods_s": [
+     5.47,
+     1.82,
+     0.61
+    ]
+   }
+  },
+  "vendor_thinking": {
+   "idx01_body_joint1": {
+    "from_start_min": -0.0062,
+    "from_start_max": 0.0006,
+    "p2p": 0.0068,
+    "rms": 0.0023,
+    "peak_speed": 0.015,
+    "fft_top_periods_s": [
+     6.59,
+     3.3,
+     1.65
+    ]
+   },
+   "idx02_body_joint2": {
+    "from_start_min": 0.0,
+    "from_start_max": 0.0413,
+    "p2p": 0.0413,
+    "rms": 0.0138,
+    "peak_speed": 0.035,
+    "fft_top_periods_s": [
+     6.59,
+     2.2,
+     3.3
+    ]
+   },
+   "idx03_body_joint3": {
+    "from_start_min": -0.0201,
+    "from_start_max": 0.0,
+    "p2p": 0.0201,
+    "rms": 0.007,
+    "peak_speed": 0.025,
+    "fft_top_periods_s": [
+     6.59,
+     2.2,
+     1.65
+    ]
+   },
+   "idx04_body_joint4": {
+    "from_start_min": -0.0092,
+    "from_start_max": 0.061,
+    "p2p": 0.0702,
+    "rms": 0.0263,
+    "peak_speed": 0.08,
+    "fft_top_periods_s": [
+     6.59,
+     3.3,
+     2.2
+    ]
+   },
+   "idx05_body_joint5": {
+    "from_start_min": -0.0701,
+    "from_start_max": 0.0,
+    "p2p": 0.0701,
+    "rms": 0.0273,
+    "peak_speed": 0.065,
+    "fft_top_periods_s": [
+     6.59,
+     3.3,
+     2.2
+    ]
+   }
+  }
+ }
+}

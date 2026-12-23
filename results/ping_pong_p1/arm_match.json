@@ -1,0 +1,414 @@
+{
+ "traces": [
+  {
+   "file": "stop_test_20261208_093425_trace.json",
+   "cap": 1.0,
+   "lookahead": false,
+   "default": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 8.2,
+     "max_mrad": 14.2,
+     "lag_real_ms": 76,
+     "lag_twin_ms": 66,
+     "peak_real": 0.97,
+     "peak_twin": 0.96
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 9.9,
+     "max_mrad": 17.7,
+     "lag_real_ms": 70,
+     "lag_twin_ms": 58,
+     "peak_real": 0.96,
+     "peak_twin": 0.94
+    }
+   },
+   "measured": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 6.1,
+     "max_mrad": 21.3,
+     "lag_real_ms": 76,
+     "lag_twin_ms": 68,
+     "peak_real": 0.97,
+     "peak_twin": 1.01
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 5.6,
+     "max_mrad": 21.0,
+     "lag_real_ms": 70,
+     "lag_twin_ms": 66,
+     "peak_real": 0.96,
+     "peak_twin": 1.02
+    }
+   }
+  },
+  {
+   "file": "stop_test_20261208_093510_trace.json",
+   "cap": 1.0,
+   "lookahead": true,
+   "default": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 8.5,
+     "max_mrad": 14.3,
+     "lag_real_ms": 76,
+     "lag_twin_ms": 66,
+     "peak_real": 0.95,
+     "peak_twin": 0.97
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 10.4,
+     "max_mrad": 17.9,
+     "lag_real_ms": 70,
+     "lag_twin_ms": 58,
+     "peak_real": 0.95,
+     "peak_twin": 0.93
+    }
+   },
+   "measured": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 6.3,
+     "max_mrad": 21.4,
+     "lag_real_ms": 76,
+     "lag_twin_ms": 68,
+     "peak_real": 0.95,
+     "peak_twin": 1.02
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 5.8,
+     "max_mrad": 19.9,
+     "lag_real_ms": 70,
+     "lag_twin_ms": 64,
+     "peak_real": 0.95,
+     "peak_twin": 1.03
+    }
+   }
+  },
+  {
+   "file": "stop_test_20261208_093606_trace.json",
+   "cap": 1.5,
+   "lookahead": false,
+   "default": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 23.7,
+     "max_mrad": 79.1,
+     "lag_real_ms": 88,
+     "lag_twin_ms": 66,
+     "peak_real": 1.66,
+     "peak_twin": 1.41
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 25.2,
+     "max_mrad": 80.3,
+     "lag_real_ms": 78,
+     "lag_twin_ms": 54,
+     "peak_real": 1.59,
+     "peak_twin": 1.36
+    }
+   },
+   "measured": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 19.7,
+     "max_mrad": 67.4,
+     "lag_real_ms": 88,
+     "lag_twin_ms": 70,
+     "peak_real": 1.66,
+     "peak_twin": 1.51
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 16.6,
+     "max_mrad": 64.1,
+     "lag_real_ms": 78,
+     "lag_twin_ms": 64,
+     "peak_real": 1.59,
+     "peak_twin": 1.52
+    }
+   }
+  },
+  {
+   "file": "stop_test_20261208_093801_trace.json",
+   "cap": 1.5,
+   "lookahead": true,
+   "default": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 22.7,
+     "max_mrad": 70.2,
+     "lag_real_ms": 88,
+     "lag_twin_ms": 66,
+     "peak_real": 1.62,
+     "peak_twin": 1.39
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 24.3,
+     "max_mrad": 71.6,
+     "lag_real_ms": 78,
+     "lag_twin_ms": 54,
+     "peak_real": 1.52,
+     "peak_twin": 1.34
+    }
+   },
+   "measured": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 18.8,
+     "max_mrad": 59.7,
+     "lag_real_ms": 88,
+     "lag_twin_ms": 70,
+     "peak_real": 1.62,
+     "peak_twin": 1.47
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 15.7,
+     "max_mrad": 54.7,
+     "lag_real_ms": 78,
+     "lag_twin_ms": 64,
+     "peak_real": 1.52,
+     "peak_twin": 1.52
+    }
+   }
+  },
+  {
+   "file": "stop_test_20261208_094420_trace.json",
+   "cap": 2.0,
+   "lookahead": true,
+   "default": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 46.3,
+     "max_mrad": 164.3,
+     "lag_real_ms": 100,
+     "lag_twin_ms": 68,
+     "peak_real": 2.73,
+     "peak_twin": 1.73
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 41.2,
+     "max_mrad": 150.3,
+     "lag_real_ms": 80,
+     "lag_twin_ms": 50,
+     "peak_real": 2.52,
+     "peak_twin": 1.58
+    }
+   },
+   "measured": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 40.5,
+     "max_mrad": 153.4,
+     "lag_real_ms": 100,
+     "lag_twin_ms": 74,
+     "peak_real": 2.73,
+     "peak_twin": 1.92
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 28.6,
+     "max_mrad": 130.3,
+     "lag_real_ms": 80,
+     "lag_twin_ms": 62,
+     "peak_real": 2.52,
+     "peak_twin": 1.91
+    }
+   }
+  },
+  {
+   "file": "stop_test_20261208_095000_trace.json",
+   "cap": 1.0,
+   "lookahead": false,
+   "default": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 10.6,
+     "max_mrad": 18.7,
+     "lag_real_ms": 82,
+     "lag_twin_ms": 66,
+     "peak_real": 1.0,
+     "peak_twin": 1.0
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 12.1,
+     "max_mrad": 19.2,
+     "lag_real_ms": 76,
+     "lag_twin_ms": 58,
+     "peak_real": 0.99,
+     "peak_twin": 0.93
+    }
+   },
+   "measured": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 8.6,
+     "max_mrad": 27.7,
+     "lag_real_ms": 82,
+     "lag_twin_ms": 70,
+     "peak_real": 1.0,
+     "peak_twin": 1.04
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 7.6,
+     "max_mrad": 24.8,
+     "lag_real_ms": 76,
+     "lag_twin_ms": 66,
+     "peak_real": 0.99,
+     "peak_twin": 1.0
+    }
+   }
+  },
+  {
+   "file": "stop_test_20261208_095046_trace.json",
+   "cap": 1.0,
+   "lookahead": true,
+   "default": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 9.8,
+     "max_mrad": 15.7,
+     "lag_real_ms": 80,
+     "lag_twin_ms": 66,
+     "peak_real": 1.0,
+     "peak_twin": 1.0
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 11.5,
+     "max_mrad": 18.6,
+     "lag_real_ms": 74,
+     "lag_twin_ms": 58,
+     "peak_real": 0.99,
+     "peak_twin": 0.95
+    }
+   },
+   "measured": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 7.6,
+     "max_mrad": 21.2,
+     "lag_real_ms": 80,
+     "lag_twin_ms": 68,
+     "peak_real": 1.0,
+     "peak_twin": 1.04
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 6.8,
+     "max_mrad": 20.6,
+     "lag_real_ms": 74,
+     "lag_twin_ms": 64,
+     "peak_real": 0.99,
+     "peak_twin": 1.04
+    }
+   }
+  },
+  {
+   "file": "stop_test_20261208_140430_trace.json",
+   "cap": 1.0,
+   "lookahead": true,
+   "default": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 8.6,
+     "max_mrad": 16.4,
+     "lag_real_ms": 76,
+     "lag_twin_ms": 66,
+     "peak_real": 0.96,
+     "peak_twin": 0.97
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 10.4,
+     "max_mrad": 19.0,
+     "lag_real_ms": 70,
+     "lag_twin_ms": 58,
+     "peak_real": 0.96,
+     "peak_twin": 0.94
+    }
+   },
+   "measured": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 6.3,
+     "max_mrad": 18.2,
+     "lag_real_ms": 76,
+     "lag_twin_ms": 68,
+     "peak_real": 0.96,
+     "peak_twin": 1.02
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 6.1,
+     "max_mrad": 23.5,
+     "lag_real_ms": 70,
+     "lag_twin_ms": 64,
+     "peak_real": 0.96,
+     "peak_twin": 1.04
+    }
+   }
+  },
+  {
+   "file": "stop_test_20261208_140754_trace.json",
+   "cap": 1.5,
+   "lookahead": true,
+   "default": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 20.6,
+     "max_mrad": 57.3,
+     "lag_real_ms": 86,
+     "lag_twin_ms": 66,
+     "peak_real": 2.0,
+     "peak_twin": 1.4
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 22.5,
+     "max_mrad": 56.0,
+     "lag_real_ms": 76,
+     "lag_twin_ms": 54,
+     "peak_real": 1.89,
+     "peak_twin": 1.37
+    }
+   },
+   "measured": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 16.6,
+     "max_mrad": 47.7,
+     "lag_real_ms": 86,
+     "lag_twin_ms": 70,
+     "peak_real": 2.0,
+     "peak_twin": 1.49
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 13.9,
+     "max_mrad": 38.3,
+     "lag_real_ms": 76,
+     "lag_twin_ms": 64,
+     "peak_real": 1.89,
+     "peak_twin": 1.53
+    }
+   }
+  },
+  {
+   "file": "stop_test_20261208_140838_trace.json",
+   "cap": 2.0,
+   "lookahead": true,
+   "default": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 34.4,
+     "max_mrad": 124.8,
+     "lag_real_ms": 92,
+     "lag_twin_ms": 68,
+     "peak_real": 2.12,
+     "peak_twin": 1.78
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 34.2,
+     "max_mrad": 108.5,
+     "lag_real_ms": 76,
+     "lag_twin_ms": 50,
+     "peak_real": 2.15,
+     "peak_twin": 1.62
+    }
+   },
+   "measured": {
+    "idx61_arm_r_joint1": {
+     "rms_mrad": 27.6,
+     "max_mrad": 114.2,
+     "lag_real_ms": 92,
+     "lag_twin_ms": 74,
+     "peak_real": 2.12,
+     "peak_twin": 1.99
+    },
+    "idx64_arm_r_joint4": {
+     "rms_mrad": 20.1,
+     "max_mrad": 84.7,
+     "lag_real_ms": 76,
+     "lag_twin_ms": 62,
+     "peak_real": 2.15,
+     "peak_twin": 1.97
+    }
+   }
+  }
+ ]
+}

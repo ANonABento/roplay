@@ -1,0 +1,87 @@
+no look cube_1205
+no look cube_right_1641
+no look cube_left_1446
+
+== live14/right split: PASS wall 10.76 s (profiled)
+  rehearse_grips (total)                        10.758 s  100.0 %
+  grip choice: stance.plan_with                  4.212 s   39.2 %
+    stance._verify                               3.908 s   36.3 %
+    stance._reach_miss                           2.769 s   25.7 %
+  line_reach (pick IK lines)                     1.134 s   10.5 %
+  rehearse_poses (IK along poses)                1.145 s   10.6 %
+  ArmIK.solve (all IK calls)                     2.346 s   21.8 %
+  fit_grip                                       0.355 s    3.3 %
+  joint_reach_clear                              0.104 s    1.0 %
+  plan_joint_path                                4.221 s   39.2 %
+  _home                                          0.919 s    8.5 %
+  SimRobot._step (physics)                       1.254 s   11.7 %
+  mj_step (MuJoCo)                               0.587 s    5.5 %
+  ClearanceGate.on_step                          0.373 s    3.5 %
+  SplitRun._end_leg                              0.147 s    1.4 %
+  TrajectoryGate.check_leg                       0.147 s    1.4 %
+  CuroboLegs.__call__ (client + service)         0.000 s    0.0 %
+    socket recv (waiting on the service)         0.000 s    0.0 %
+  load (scene)                                   0.000 s    0.0 %
+
+== live14/right curobo: PASS wall 10.48 s (profiled)
+  rehearse_grips (total)                        10.484 s  100.0 %
+  grip choice: stance.plan_with                  4.238 s   40.4 %
+    stance._verify                               3.933 s   37.5 %
+    stance._reach_miss                           2.798 s   26.7 %
+  line_reach (pick IK lines)                     1.160 s   11.1 %
+  rehearse_poses (IK along poses)                1.172 s   11.2 %
+  ArmIK.solve (all IK calls)                     2.393 s   22.8 %
+  fit_grip                                       0.332 s    3.2 %
+  joint_reach_clear                              0.104 s    1.0 %
+  plan_joint_path                                4.235 s   40.4 %
+  _home                                          0.924 s    8.8 %
+  SimRobot._step (physics)                       1.841 s   17.6 %
+  mj_step (MuJoCo)                               0.585 s    5.6 %
+  ClearanceGate.on_step                          0.374 s    3.6 %
+  SplitRun._end_leg                              0.734 s    7.0 %
+  TrajectoryGate.check_leg                       0.135 s    1.3 %
+  CuroboLegs.__call__ (client + service)         0.598 s    5.7 %
+    socket recv (waiting on the service)         0.552 s    5.3 %
+  load (scene)                                   0.000 s    0.0 %
+
+== live4/right split: PASS wall 2.22 s (profiled)
+  rehearse_grips (total)                         2.217 s  100.0 %
+  grip choice: stance.plan_with                  0.431 s   19.4 %
+    stance._verify                               0.338 s   15.2 %
+    stance._reach_miss                           0.106 s    4.8 %
+  line_reach (pick IK lines)                     0.154 s    6.9 %
+  rehearse_poses (IK along poses)                0.167 s    7.5 %
+  ArmIK.solve (all IK calls)                     0.500 s   22.6 %
+  fit_grip                                       0.016 s    0.7 %
+  joint_reach_clear                              0.040 s    1.8 %
+  plan_joint_path                                0.000 s    0.0 %
+  _home                                          0.000 s    0.0 %
+  SimRobot._step (physics)                       0.680 s   30.7 %
+  mj_step (MuJoCo)                               0.348 s   15.7 %
+  ClearanceGate.on_step                          0.201 s    9.1 %
+  SplitRun._end_leg                              0.075 s    3.4 %
+  TrajectoryGate.check_leg                       0.075 s    3.4 %
+  CuroboLegs.__call__ (client + service)         0.000 s    0.0 %
+    socket recv (waiting on the service)         0.000 s    0.0 %
+  load (scene)                                   0.000 s    0.0 %
+
+== live4/right curobo: PASS wall 2.28 s (profiled)
+  rehearse_grips (total)                         2.283 s  100.0 %
+  grip choice: stance.plan_with                  0.436 s   19.1 %
+    stance._verify                               0.340 s   14.9 %
+    stance._reach_miss                           0.106 s    4.6 %
+  line_reach (pick IK lines)                     0.154 s    6.7 %
+  rehearse_poses (IK along poses)                0.166 s    7.3 %
+  ArmIK.solve (all IK calls)                     0.500 s   21.9 %
+  fit_grip                                       0.009 s    0.4 %
+  joint_reach_clear                              0.040 s    1.8 %
+  plan_joint_path                                0.000 s    0.0 %
+  _home                                          0.000 s    0.0 %
+  SimRobot._step (physics)                       0.756 s   33.1 %
+  mj_step (MuJoCo)                               0.347 s   15.2 %
+  ClearanceGate.on_step                          0.201 s    8.8 %
+  SplitRun._end_leg                              0.151 s    6.6 %
+  TrajectoryGate.check_leg                       0.052 s    2.3 %
+  CuroboLegs.__call__ (client + service)         0.099 s    4.3 %
+    socket recv (waiting on the service)         0.086 s    3.8 %
+  load (scene)                                   0.000 s    0.0 %

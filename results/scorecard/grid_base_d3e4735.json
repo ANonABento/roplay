@@ -1,0 +1,560 @@
+{
+ "name": "grid_base_d3e4735",
+ "made": "2026-12-13 15:44:14",
+ "code": "/tmp/m13/wt_base",
+ "commit": "d3e4735",
+ "code_state": "92af5c8f4bf7+a0081dfe",
+ "quick": false,
+ "levels": [
+  "l2-grid-only"
+ ],
+ "workers": 6,
+ "timings": {
+  "total": 53.0
+ },
+ "sets": {
+  "grid": {
+   "cases": 48,
+   "spots": [
+    "A1",
+    "A2",
+    "A3",
+    "A4",
+    "A5",
+    "A6",
+    "B1",
+    "B2",
+    "B3",
+    "B4",
+    "B5",
+    "B6",
+    "C1",
+    "C2",
+    "C3",
+    "C4",
+    "C5",
+    "C6",
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "D5",
+    "D6"
+   ]
+  }
+ },
+ "summary": {
+  "l2": {
+   "grid": {
+    "coke can": {
+     "k": 8,
+     "n": 24,
+     "rate": 0.333,
+     "ci95": [
+      0.18,
+      0.533
+     ],
+     "why": {
+      "reach": 16
+     }
+    },
+    "rubiks cube": {
+     "k": 13,
+     "n": 24,
+     "rate": 0.542,
+     "ci95": [
+      0.351,
+      0.721
+     ],
+     "why": {
+      "bin too far": 5,
+      "too far": 3,
+      "reach": 3
+     }
+    }
+   }
+  }
+ },
+ "metrics": {
+  "l2": {
+   "grid": {
+    "coke can": {
+     "type": "count",
+     "cases": {
+      "A1": false,
+      "A2": false,
+      "A3": false,
+      "A4": false,
+      "A5": false,
+      "A6": false,
+      "B1": true,
+      "B2": true,
+      "B3": false,
+      "B4": true,
+      "B5": true,
+      "B6": false,
+      "C1": false,
+      "C2": true,
+      "C3": true,
+      "C4": true,
+      "C5": true,
+      "C6": false,
+      "D1": false,
+      "D2": false,
+      "D3": false,
+      "D4": false,
+      "D5": false,
+      "D6": false
+     },
+     "why": {
+      "A1": "reach",
+      "A2": "reach",
+      "A3": "reach",
+      "A4": "reach",
+      "A5": "reach",
+      "A6": "reach",
+      "B3": "reach",
+      "B6": "reach",
+      "C1": "reach",
+      "C6": "reach",
+      "D1": "reach",
+      "D2": "reach",
+      "D3": "reach",
+      "D4": "reach",
+      "D5": "reach",
+      "D6": "reach"
+     }
+    },
+    "rubiks cube": {
+     "type": "count",
+     "cases": {
+      "A1": false,
+      "A2": false,
+      "A3": false,
+      "A4": false,
+      "A5": false,
+      "A6": false,
+      "B1": false,
+      "B2": true,
+      "B3": false,
+      "B4": true,
+      "B5": true,
+      "B6": false,
+      "C1": true,
+      "C2": true,
+      "C3": false,
+      "C4": true,
+      "C5": true,
+      "C6": true,
+      "D1": false,
+      "D2": true,
+      "D3": true,
+      "D4": true,
+      "D5": true,
+      "D6": true
+     },
+     "why": {
+      "A1": "bin too far",
+      "A2": "too far",
+      "A3": "too far",
+      "A4": "bin too far",
+      "A5": "bin too far",
+      "A6": "bin too far",
+      "B1": "too far",
+      "B3": "reach",
+      "B6": "reach",
+      "C3": "reach",
+      "D1": "bin too far"
+     }
+    }
+   }
+  }
+ },
+ "grid": {
+  "coke can/A1": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot5t10: waypoint 0: misses by 61.8 mm). Still holding it.",
+   "grip": "l:side30@-20^35",
+   "picked": true,
+   "secs": 6.2,
+   "error": null
+  },
+  "coke can/A2": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot5t10: waypoint 0: misses by 65.0 mm). Still holding it.",
+   "grip": "l:side25@-20^35",
+   "picked": true,
+   "secs": 6.5,
+   "error": null
+  },
+  "coke can/A3": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (l:topa: waypoint 0: misses by 172.3 mm; rotated 2.6 deg off). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 5.4,
+   "error": null
+  },
+  "coke can/A4": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot5t10: waypoint 0: misses by 55.4 mm). Still holding it.",
+   "grip": "l:side25@-35^35",
+   "picked": true,
+   "secs": 7.6,
+   "error": null
+  },
+  "coke can/A5": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot0t10: waypoint 0: arm 19 mm from something). Still holding it.",
+   "grip": "l:side20@-35^35",
+   "picked": true,
+   "secs": 7.2,
+   "error": null
+  },
+  "coke can/A6": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot0t10: waypoint 0: arm 22 mm from something). Still holding it.",
+   "grip": "l:side20@-35^35",
+   "picked": true,
+   "secs": 7.8,
+   "error": null
+  },
+  "coke can/B1": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side20@+20^23~",
+   "picked": true,
+   "secs": 6.1,
+   "error": null
+  },
+  "coke can/B2": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side10@+10^23~",
+   "picked": true,
+   "secs": 10.9,
+   "error": null
+  },
+  "coke can/B3": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (r:topb: waypoint 0: misses by 161.1 mm; rotated 3.6 deg off). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 4.4,
+   "error": null
+  },
+  "coke can/B4": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side10@+20^23~",
+   "picked": true,
+   "secs": 11.5,
+   "error": null
+  },
+  "coke can/B5": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side10@+20^23~",
+   "picked": true,
+   "secs": 9.3,
+   "error": null
+  },
+  "coke can/B6": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (r:topc: waypoint 0: misses by 100.3 mm; rotated 2.3 deg off). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 6.9,
+   "error": null
+  },
+  "coke can/C1": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot0t12: waypoint 0: arm 21 mm from something). Still holding it.",
+   "grip": "l:side10@-65^23",
+   "picked": true,
+   "secs": 6.2,
+   "error": null
+  },
+  "coke can/C2": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side10@+20^35~",
+   "picked": true,
+   "secs": 5.9,
+   "error": null
+  },
+  "coke can/C3": {
+   "ok": true,
+   "why": null,
+   "grip": "l:side25@-65^35",
+   "picked": true,
+   "secs": 8.3,
+   "error": null
+  },
+  "coke can/C4": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side10@+35^23~",
+   "picked": true,
+   "secs": 10.5,
+   "error": null
+  },
+  "coke can/C5": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side20@+35^12~",
+   "picked": true,
+   "secs": 5.6,
+   "error": null
+  },
+  "coke can/C6": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot0t12: waypoint 1: misses by 5.7 mm; arm 20 mm from something). Still holding it.",
+   "grip": "l:side10@-65^35",
+   "picked": true,
+   "secs": 7.0,
+   "error": null
+  },
+  "coke can/D1": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot3t12: waypoint 0: misses by 46.8 mm). Still holding it.",
+   "grip": "l:side10@-65^23",
+   "picked": true,
+   "secs": 6.5,
+   "error": null
+  },
+  "coke can/D2": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot3t12: waypoint 0: misses by 32.8 mm). Still holding it.",
+   "grip": "l:side10@-65^23",
+   "picked": true,
+   "secs": 6.1,
+   "error": null
+  },
+  "coke can/D3": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot3t12: waypoint 0: misses by 20.8 mm). Still holding it.",
+   "grip": "l:side10@-65^23",
+   "picked": true,
+   "secs": 5.9,
+   "error": null
+  },
+  "coke can/D4": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot3t12: waypoint 0: misses by 21.5 mm). Still holding it.",
+   "grip": "l:side10@-80^23",
+   "picked": true,
+   "secs": 5.6,
+   "error": null
+  },
+  "coke can/D5": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot4t10: waypoint 0: misses by 91.9 mm). Still holding it.",
+   "grip": "l:side10@-80^23",
+   "picked": true,
+   "secs": 6.1,
+   "error": null
+  },
+  "coke can/D6": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot3t12: waypoint 0: misses by 49.0 mm). Still holding it.",
+   "grip": "l:side10@-50^35",
+   "picked": true,
+   "secs": 5.9,
+   "error": null
+  },
+  "rubiks cube/A1": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: the bin is out of reach for the left arm, the only one that takes it (more than 60 cm off)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 1.7,
+   "error": null
+  },
+  "rubiks cube/A2": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: out of reach for every grip; move the robot ~2 cm closer (or it ~2 cm toward the robot)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 2.1,
+   "error": null
+  },
+  "rubiks cube/A3": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: out of reach for every grip; move the robot ~3 cm closer (or it ~3 cm toward the robot)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 2.0,
+   "error": null
+  },
+  "rubiks cube/A4": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: the bin is out of reach for the left arm, the only one that takes it; move the robot ~2 cm closer (or the bin ~2 cm toward the robot)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 1.2,
+   "error": null
+  },
+  "rubiks cube/A5": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: the bin is out of reach for the left arm, the only one that takes it; move the robot ~4 cm closer (or the bin ~4 cm toward the robot)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 1.3,
+   "error": null
+  },
+  "rubiks cube/A6": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: the bin is out of reach for the left arm, the only one that takes it; move the robot ~4 cm closer (or the bin ~4 cm toward the robot)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 1.3,
+   "error": null
+  },
+  "rubiks cube/B1": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: out of reach for every grip; move the robot ~1 cm closer (or it ~1 cm toward the robot)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 2.5,
+   "error": null
+  },
+  "rubiks cube/B2": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side30@f1^2~",
+   "picked": true,
+   "secs": 8.0,
+   "error": null
+  },
+  "rubiks cube/B3": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (r:topb: waypoint 0: misses by 175.0 mm; rotated 4.4 deg off). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 2.6,
+   "error": null
+  },
+  "rubiks cube/B4": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side40@f1~",
+   "picked": true,
+   "secs": 4.7,
+   "error": null
+  },
+  "rubiks cube/B5": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side40@f1~",
+   "picked": true,
+   "secs": 4.4,
+   "error": null
+  },
+  "rubiks cube/B6": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (r:topb: waypoint 0: misses by 123.1 mm; rotated 3.1 deg off). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 2.6,
+   "error": null
+  },
+  "rubiks cube/C1": {
+   "ok": true,
+   "why": null,
+   "grip": "r:topb",
+   "picked": true,
+   "secs": 7.9,
+   "error": null
+  },
+  "rubiks cube/C2": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side30@f1^2~",
+   "picked": true,
+   "secs": 8.2,
+   "error": null
+  },
+  "rubiks cube/C3": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (r:side50@f0~: waypoint 0: misses by 52.6 mm). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 3.1,
+   "error": null
+  },
+  "rubiks cube/C4": {
+   "ok": true,
+   "why": null,
+   "grip": "r:topb",
+   "picked": true,
+   "secs": 7.4,
+   "error": null
+  },
+  "rubiks cube/C5": {
+   "ok": true,
+   "why": null,
+   "grip": "r:topb",
+   "picked": true,
+   "secs": 6.9,
+   "error": null
+  },
+  "rubiks cube/C6": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side60@f0^1",
+   "picked": true,
+   "secs": 5.2,
+   "error": null
+  },
+  "rubiks cube/D1": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: the bin is out of reach for the left arm, the only one that takes it; move the robot ~4 cm closer (or the bin ~4 cm toward the robot)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 1.3,
+   "error": null
+  },
+  "rubiks cube/D2": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side60@f1^1",
+   "picked": true,
+   "secs": 5.7,
+   "error": null
+  },
+  "rubiks cube/D3": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side50@f2^1~",
+   "picked": true,
+   "secs": 5.8,
+   "error": null
+  },
+  "rubiks cube/D4": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side30@f2^2~",
+   "picked": true,
+   "secs": 6.3,
+   "error": null
+  },
+  "rubiks cube/D5": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side60@f2^1~",
+   "picked": true,
+   "secs": 7.4,
+   "error": null
+  },
+  "rubiks cube/D6": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side60@f2~",
+   "picked": true,
+   "secs": 8.1,
+   "error": null
+  }
+ },
+ "agree": {}
+}

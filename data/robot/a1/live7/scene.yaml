@@ -1,0 +1,5 @@
+# From head frame live7 (scripts/see_table.py), 2026-12-01. Full coke can.
+table: {near_x: 0.480, height: 0.776, depth: 0.80, length: 1.60, y: 0.0}
+bin: {x: 0.982, y: -0.291, size: [0.26, 0.34, 0.11], z: 0.776}
+items:   # can: front surface 0.698 + radius 3.3 cm
+  - {name: can_0, kind: can, shape: cylinder, dims: [0.033, 0.122], x: 0.731, y: -0.012, mass: 0.37}

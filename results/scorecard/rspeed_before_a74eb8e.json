@@ -1,0 +1,1899 @@
+{
+ "name": "rspeed_before_a74eb8e",
+ "made": "2026-12-12 03:20:18",
+ "code": "/private/tmp/claude-501/s/726790320290/scratchpad/rspeed/code_before",
+ "commit": "a74eb8e",
+ "code_state": "6e0c2e3e8ccc+a09cc598",
+ "quick": false,
+ "levels": [
+  "l2"
+ ],
+ "workers": 3,
+ "timings": {
+  "twin_cases": 494.3,
+  "eyes_capture_1211": 888.3,
+  "rehearse_capture_1211": 812.0,
+  "total": 1700.3
+ },
+ "sets": {
+  "capture_1211": {
+   "looks": 60,
+   "dir": "/Users/bentomac/roplay/.claude/worktrees/agent-a8030bddc1c389c15/out/scorecard/sweeps/6e0c2e3e8ccc+a09cc598"
+  },
+  "grid": {
+   "cases": 48,
+   "spots": [
+    "A1",
+    "A2",
+    "A3",
+    "A4",
+    "A5",
+    "A6",
+    "B1",
+    "B2",
+    "B3",
+    "B4",
+    "B5",
+    "B6",
+    "C1",
+    "C2",
+    "C3",
+    "C4",
+    "C5",
+    "C6",
+    "D1",
+    "D2",
+    "D3",
+    "D4",
+    "D5",
+    "D6"
+   ]
+  }
+ },
+ "summary": {
+  "l2": {
+   "rehearse": {
+    "coke can": {
+     "k": 20,
+     "n": 40,
+     "rate": 0.5,
+     "ci95": [
+      0.352,
+      0.648
+     ],
+     "why": {
+      "reach": 18,
+      "too close": 2
+     }
+    },
+    "rubiks cube": {
+     "k": 18,
+     "n": 38,
+     "rate": 0.474,
+     "ci95": [
+      0.325,
+      0.627
+     ],
+     "why": {
+      "bin too far": 12,
+      "too far": 6,
+      "reach": 2
+     }
+    },
+    "clear bottle": {
+     "k": 19,
+     "n": 24,
+     "rate": 0.792,
+     "ci95": [
+      0.595,
+      0.908
+     ],
+     "why": {
+      "reach": 3,
+      "too close": 2
+     }
+    },
+    "paper cup": {
+     "k": 6,
+     "n": 32,
+     "rate": 0.188,
+     "ci95": [
+      0.089,
+      0.353
+     ],
+     "why": {
+      "reach": 12,
+      "too close": 9,
+      "other": 5
+     }
+    },
+    "black sock": {
+     "k": 6,
+     "n": 18,
+     "rate": 0.333,
+     "ci95": [
+      0.163,
+      0.563
+     ],
+     "why": {
+      "reach": 6,
+      "bin too far": 5,
+      "too close": 1
+     }
+    },
+    "flashlight lying": {
+     "k": 0,
+     "n": 6,
+     "rate": 0.0,
+     "ci95": [
+      0.0,
+      0.39
+     ],
+     "why": {
+      "bin too far": 6
+     }
+    },
+    "long screw": {
+     "k": 0,
+     "n": 10,
+     "rate": 0.0,
+     "ci95": [
+      0.0,
+      0.278
+     ],
+     "why": {
+      "reach": 10
+     }
+    },
+    "yellow ball": {
+     "k": 15,
+     "n": 18,
+     "rate": 0.833,
+     "ci95": [
+      0.608,
+      0.942
+     ],
+     "why": {
+      "reach": 3
+     }
+    },
+    "flashlight standing": {
+     "k": 6,
+     "n": 6,
+     "rate": 1.0,
+     "ci95": [
+      0.61,
+      1.0
+     ],
+     "why": {}
+    },
+    "white ball": {
+     "k": 6,
+     "n": 6,
+     "rate": 1.0,
+     "ci95": [
+      0.61,
+      1.0
+     ],
+     "why": {}
+    }
+   },
+   "eyes_to_bin": {
+    "coke can": {
+     "k": 20,
+     "n": 42,
+     "rate": 0.476,
+     "ci95": [
+      0.334,
+      0.623
+     ],
+     "why": {
+      "reach": 18,
+      "eyes: not offered": 2,
+      "too close": 2
+     }
+    },
+    "rubiks cube": {
+     "k": 18,
+     "n": 42,
+     "rate": 0.429,
+     "ci95": [
+      0.291,
+      0.578
+     ],
+     "why": {
+      "bin too far": 12,
+      "too far": 6,
+      "eyes: not offered": 4,
+      "reach": 2
+     }
+    },
+    "clear bottle": {
+     "k": 19,
+     "n": 24,
+     "rate": 0.792,
+     "ci95": [
+      0.595,
+      0.908
+     ],
+     "why": {
+      "reach": 3,
+      "too close": 2
+     }
+    },
+    "paper cup": {
+     "k": 6,
+     "n": 36,
+     "rate": 0.167,
+     "ci95": [
+      0.079,
+      0.319
+     ],
+     "why": {
+      "reach": 12,
+      "too close": 9,
+      "other": 5,
+      "eyes: not offered": 4
+     }
+    },
+    "black sock": {
+     "k": 6,
+     "n": 18,
+     "rate": 0.333,
+     "ci95": [
+      0.163,
+      0.563
+     ],
+     "why": {
+      "reach": 6,
+      "bin too far": 5,
+      "too close": 1
+     }
+    },
+    "flashlight lying": {
+     "k": 0,
+     "n": 6,
+     "rate": 0.0,
+     "ci95": [
+      0.0,
+      0.39
+     ],
+     "why": {
+      "bin too far": 6
+     }
+    },
+    "long screw": {
+     "k": 0,
+     "n": 12,
+     "rate": 0.0,
+     "ci95": [
+      0.0,
+      0.243
+     ],
+     "why": {
+      "reach": 10,
+      "eyes: not offered": 2
+     }
+    },
+    "yellow ball": {
+     "k": 15,
+     "n": 18,
+     "rate": 0.833,
+     "ci95": [
+      0.608,
+      0.942
+     ],
+     "why": {
+      "reach": 3
+     }
+    },
+    "flashlight standing": {
+     "k": 6,
+     "n": 6,
+     "rate": 1.0,
+     "ci95": [
+      0.61,
+      1.0
+     ],
+     "why": {}
+    },
+    "white ball": {
+     "k": 6,
+     "n": 6,
+     "rate": 1.0,
+     "ci95": [
+      0.61,
+      1.0
+     ],
+     "why": {}
+    }
+   },
+   "rehearse_s": {
+    "coke can": {
+     "n": 40,
+     "median": 15.7,
+     "p90": 24.0
+    },
+    "rubiks cube": {
+     "n": 38,
+     "median": 5.1,
+     "p90": 13.8
+    },
+    "clear bottle": {
+     "n": 24,
+     "median": 11.4,
+     "p90": 29.0
+    },
+    "paper cup": {
+     "n": 32,
+     "median": 12.2,
+     "p90": 24.0
+    },
+    "black sock": {
+     "n": 18,
+     "median": 8.6,
+     "p90": 22.2
+    },
+    "flashlight lying": {
+     "n": 6,
+     "median": 2.8,
+     "p90": 2.9
+    },
+    "long screw": {
+     "n": 10,
+     "median": 3.2,
+     "p90": 3.8
+    },
+    "yellow ball": {
+     "n": 18,
+     "median": 12.1,
+     "p90": 31.1
+    },
+    "flashlight standing": {
+     "n": 6,
+     "median": 8.7,
+     "p90": 9.0
+    },
+    "white ball": {
+     "n": 6,
+     "median": 10.1,
+     "p90": 10.8
+    }
+   },
+   "grid": {
+    "coke can": {
+     "k": 8,
+     "n": 24,
+     "rate": 0.333,
+     "ci95": [
+      0.18,
+      0.533
+     ],
+     "why": {
+      "reach": 16
+     }
+    },
+    "rubiks cube": {
+     "k": 13,
+     "n": 24,
+     "rate": 0.542,
+     "ci95": [
+      0.351,
+      0.721
+     ],
+     "why": {
+      "bin too far": 5,
+      "too far": 3,
+      "reach": 3
+     }
+    }
+   }
+  }
+ },
+ "metrics": {
+  "l2": {
+   "rehearse": {
+    "coke can": {
+     "type": "count",
+     "cases": {
+      "L01_00:coke can": true,
+      "L01_01:coke can": true,
+      "L01_02:coke can": true,
+      "L01_03:coke can": true,
+      "L01_04:coke can": true,
+      "L01_sweep/look:coke can": true,
+      "L03_00:coke can": false,
+      "L03_01:coke can": false,
+      "L03_02:coke can": false,
+      "L03_03:coke can": false,
+      "L03_04:coke can": true,
+      "L03_sweep/look:coke can": true,
+      "L05_00:coke can": true,
+      "L05_01:coke can": true,
+      "L05_02:coke can": true,
+      "L05_03:coke can": true,
+      "L05_04:coke can": true,
+      "L05_sweep/look:coke can": true,
+      "L06_01:coke can": false,
+      "L06_02:coke can": false,
+      "L06_04:coke can": false,
+      "L06_sweep/look:coke can": false,
+      "L08_00:coke can": false,
+      "L08_01:coke can": false,
+      "L08_02:coke can": false,
+      "L08_03:coke can": false,
+      "L08_04:coke can": true,
+      "L08_sweep/look:coke can": false,
+      "L09b_00:coke can": true,
+      "L09b_01:coke can": false,
+      "L09b_02:coke can": true,
+      "L09b_03:coke can": true,
+      "L09b_04:coke can": false,
+      "L09b_sweep/look:coke can": true,
+      "L10_00:coke can": false,
+      "L10_01:coke can": false,
+      "L10_02:coke can": false,
+      "L10_03:coke can": true,
+      "L10_04:coke can": false,
+      "L10_sweep/look:coke can": false
+     },
+     "why": {
+      "L03_00:coke can": "reach",
+      "L03_01:coke can": "reach",
+      "L03_02:coke can": "reach",
+      "L03_03:coke can": "reach",
+      "L06_01:coke can": "reach",
+      "L06_02:coke can": "reach",
+      "L06_04:coke can": "reach",
+      "L06_sweep/look:coke can": "reach",
+      "L08_00:coke can": "reach",
+      "L08_01:coke can": "reach",
+      "L08_02:coke can": "too close",
+      "L08_03:coke can": "reach",
+      "L08_sweep/look:coke can": "reach",
+      "L09b_01:coke can": "too close",
+      "L09b_04:coke can": "reach",
+      "L10_00:coke can": "reach",
+      "L10_01:coke can": "reach",
+      "L10_02:coke can": "reach",
+      "L10_04:coke can": "reach",
+      "L10_sweep/look:coke can": "reach"
+     }
+    },
+    "rubiks cube": {
+     "type": "count",
+     "cases": {
+      "L02_00:rubiks cube": false,
+      "L02_01:rubiks cube": false,
+      "L02_02:rubiks cube": false,
+      "L02_03:rubiks cube": false,
+      "L02_04:rubiks cube": false,
+      "L02_sweep/look:rubiks cube": false,
+      "L03_00:rubiks cube": true,
+      "L03_01:rubiks cube": true,
+      "L03_02:rubiks cube": true,
+      "L03_03:rubiks cube": true,
+      "L03_04:rubiks cube": true,
+      "L03_sweep/look:rubiks cube": true,
+      "L05_00:rubiks cube": true,
+      "L05_01:rubiks cube": true,
+      "L05_02:rubiks cube": true,
+      "L05_03:rubiks cube": true,
+      "L05_04:rubiks cube": true,
+      "L05_sweep/look:rubiks cube": true,
+      "L06_00:rubiks cube": false,
+      "L06_03:rubiks cube": false,
+      "L08_00:rubiks cube": true,
+      "L08_01:rubiks cube": true,
+      "L08_02:rubiks cube": true,
+      "L08_03:rubiks cube": true,
+      "L08_04:rubiks cube": true,
+      "L08_sweep/look:rubiks cube": true,
+      "L09b_00:rubiks cube": false,
+      "L09b_01:rubiks cube": false,
+      "L09b_02:rubiks cube": false,
+      "L09b_03:rubiks cube": false,
+      "L09b_04:rubiks cube": false,
+      "L09b_sweep/look:rubiks cube": false,
+      "L10_00:rubiks cube": false,
+      "L10_01:rubiks cube": false,
+      "L10_02:rubiks cube": false,
+      "L10_03:rubiks cube": false,
+      "L10_04:rubiks cube": false,
+      "L10_sweep/look:rubiks cube": false
+     },
+     "why": {
+      "L02_00:rubiks cube": "bin too far",
+      "L02_01:rubiks cube": "bin too far",
+      "L02_02:rubiks cube": "bin too far",
+      "L02_03:rubiks cube": "bin too far",
+      "L02_04:rubiks cube": "bin too far",
+      "L02_sweep/look:rubiks cube": "bin too far",
+      "L06_00:rubiks cube": "reach",
+      "L06_03:rubiks cube": "reach",
+      "L09b_00:rubiks cube": "too far",
+      "L09b_01:rubiks cube": "too far",
+      "L09b_02:rubiks cube": "too far",
+      "L09b_03:rubiks cube": "too far",
+      "L09b_04:rubiks cube": "too far",
+      "L09b_sweep/look:rubiks cube": "too far",
+      "L10_00:rubiks cube": "bin too far",
+      "L10_01:rubiks cube": "bin too far",
+      "L10_02:rubiks cube": "bin too far",
+      "L10_03:rubiks cube": "bin too far",
+      "L10_04:rubiks cube": "bin too far",
+      "L10_sweep/look:rubiks cube": "bin too far"
+     }
+    },
+    "clear bottle": {
+     "type": "count",
+     "cases": {
+      "L03_00:clear bottle": true,
+      "L03_01:clear bottle": true,
+      "L03_02:clear bottle": true,
+      "L03_03:clear bottle": true,
+      "L03_04:clear bottle": true,
+      "L03_sweep/look:clear bottle": true,
+      "L07_00:clear bottle": false,
+      "L07_01:clear bottle": false,
+      "L07_02:clear bottle": false,
+      "L07_03:clear bottle": false,
+      "L07_04:clear bottle": true,
+      "L07_sweep/look:clear bottle": true,
+      "L08_00:clear bottle": true,
+      "L08_01:clear bottle": true,
+      "L08_02:clear bottle": true,
+      "L08_03:clear bottle": true,
+      "L08_04:clear bottle": true,
+      "L08_sweep/look:clear bottle": true,
+      "L09b_00:clear bottle": true,
+      "L09b_01:clear bottle": false,
+      "L09b_02:clear bottle": true,
+      "L09b_03:clear bottle": true,
+      "L09b_04:clear bottle": true,
+      "L09b_sweep/look:clear bottle": true
+     },
+     "why": {
+      "L07_00:clear bottle": "too close",
+      "L07_01:clear bottle": "reach",
+      "L07_02:clear bottle": "reach",
+      "L07_03:clear bottle": "reach",
+      "L09b_01:clear bottle": "too close"
+     }
+    },
+    "paper cup": {
+     "type": "count",
+     "cases": {
+      "L03_00:paper cup": false,
+      "L03_01:paper cup": false,
+      "L03_02:paper cup": false,
+      "L03_03:paper cup": false,
+      "L03_04:paper cup": false,
+      "L03_sweep/look:paper cup": false,
+      "L05_00:paper cup": true,
+      "L05_01:paper cup": true,
+      "L05_02:paper cup": true,
+      "L05_03:paper cup": true,
+      "L05_04:paper cup": true,
+      "L05_sweep/look:paper cup": true,
+      "L06_00:paper cup": false,
+      "L06_01:paper cup": false,
+      "L06_02:paper cup": false,
+      "L06_03:paper cup": false,
+      "L06_04:paper cup": false,
+      "L06_sweep/look:paper cup": false,
+      "L08_00:paper cup": false,
+      "L08_01:paper cup": false,
+      "L08_02:paper cup": false,
+      "L08_03:paper cup": false,
+      "L08_04:paper cup": false,
+      "L08_sweep/look:paper cup": false,
+      "L09b_00:paper cup": false,
+      "L09b_01:paper cup": false,
+      "L09b_02:paper cup": false,
+      "L09b_03:paper cup": false,
+      "L09b_04:paper cup": false,
+      "L09b_sweep/look:paper cup": false,
+      "L10_03:paper cup": false,
+      "L10_sweep/look:paper cup": false
+     },
+     "why": {
+      "L03_00:paper cup": "reach",
+      "L03_01:paper cup": "reach",
+      "L03_02:paper cup": "too close",
+      "L03_03:paper cup": "reach",
+      "L03_04:paper cup": "too close",
+      "L03_sweep/look:paper cup": "too close",
+      "L06_00:paper cup": "reach",
+      "L06_01:paper cup": "reach",
+      "L06_02:paper cup": "reach",
+      "L06_03:paper cup": "other",
+      "L06_04:paper cup": "other",
+      "L06_sweep/look:paper cup": "other",
+      "L08_00:paper cup": "reach",
+      "L08_01:paper cup": "too close",
+      "L08_02:paper cup": "other",
+      "L08_03:paper cup": "too close",
+      "L08_04:paper cup": "too close",
+      "L08_sweep/look:paper cup": "too close",
+      "L09b_00:paper cup": "reach",
+      "L09b_01:paper cup": "too close",
+      "L09b_02:paper cup": "reach",
+      "L09b_03:paper cup": "too close",
+      "L09b_04:paper cup": "reach",
+      "L09b_sweep/look:paper cup": "reach",
+      "L10_03:paper cup": "other",
+      "L10_sweep/look:paper cup": "reach"
+     }
+    },
+    "black sock": {
+     "type": "count",
+     "cases": {
+      "L04_00:black sock": true,
+      "L04_01:black sock": true,
+      "L04_02:black sock": true,
+      "L04_03:black sock": false,
+      "L04_04:black sock": true,
+      "L04_sweep/look:black sock": true,
+      "L08_00:black sock": false,
+      "L08_01:black sock": false,
+      "L08_02:black sock": true,
+      "L08_03:black sock": false,
+      "L08_04:black sock": false,
+      "L08_sweep/look:black sock": false,
+      "L10_00:black sock": false,
+      "L10_01:black sock": false,
+      "L10_02:black sock": false,
+      "L10_03:black sock": false,
+      "L10_04:black sock": false,
+      "L10_sweep/look:black sock": false
+     },
+     "why": {
+      "L04_03:black sock": "reach",
+      "L08_00:black sock": "bin too far",
+      "L08_01:black sock": "bin too far",
+      "L08_03:black sock": "bin too far",
+      "L08_04:black sock": "bin too far",
+      "L08_sweep/look:black sock": "bin too far",
+      "L10_00:black sock": "reach",
+      "L10_01:black sock": "reach",
+      "L10_02:black sock": "reach",
+      "L10_03:black sock": "too close",
+      "L10_04:black sock": "reach",
+      "L10_sweep/look:black sock": "reach"
+     }
+    },
+    "flashlight lying": {
+     "type": "count",
+     "cases": {
+      "L04_00:flashlight lying": false,
+      "L04_01:flashlight lying": false,
+      "L04_02:flashlight lying": false,
+      "L04_03:flashlight lying": false,
+      "L04_04:flashlight lying": false,
+      "L04_sweep/look:flashlight lying": false
+     },
+     "why": {
+      "L04_00:flashlight lying": "bin too far",
+      "L04_01:flashlight lying": "bin too far",
+      "L04_02:flashlight lying": "bin too far",
+      "L04_03:flashlight lying": "bin too far",
+      "L04_04:flashlight lying": "bin too far",
+      "L04_sweep/look:flashlight lying": "bin too far"
+     }
+    },
+    "long screw": {
+     "type": "count",
+     "cases": {
+      "L04_00:long screw": false,
+      "L04_01:long screw": false,
+      "L04_02:long screw": false,
+      "L04_03:long screw": false,
+      "L04_04:long screw": false,
+      "L04_sweep/look:long screw": false,
+      "L07_00:long screw": false,
+      "L07_02:long screw": false,
+      "L07_04:long screw": false,
+      "L07_sweep/look:long screw": false
+     },
+     "why": {
+      "L04_00:long screw": "reach",
+      "L04_01:long screw": "reach",
+      "L04_02:long screw": "reach",
+      "L04_03:long screw": "reach",
+      "L04_04:long screw": "reach",
+      "L04_sweep/look:long screw": "reach",
+      "L07_00:long screw": "reach",
+      "L07_02:long screw": "reach",
+      "L07_04:long screw": "reach",
+      "L07_sweep/look:long screw": "reach"
+     }
+    },
+    "yellow ball": {
+     "type": "count",
+     "cases": {
+      "L04_00:yellow ball": true,
+      "L04_01:yellow ball": true,
+      "L04_02:yellow ball": true,
+      "L04_03:yellow ball": true,
+      "L04_04:yellow ball": true,
+      "L04_sweep/look:yellow ball": true,
+      "L05_00:yellow ball": true,
+      "L05_01:yellow ball": true,
+      "L05_02:yellow ball": true,
+      "L05_03:yellow ball": true,
+      "L05_04:yellow ball": false,
+      "L05_sweep/look:yellow ball": true,
+      "L08_00:yellow ball": true,
+      "L08_01:yellow ball": true,
+      "L08_02:yellow ball": true,
+      "L08_03:yellow ball": true,
+      "L08_04:yellow ball": false,
+      "L08_sweep/look:yellow ball": false
+     },
+     "why": {
+      "L05_04:yellow ball": "reach",
+      "L08_04:yellow ball": "reach",
+      "L08_sweep/look:yellow ball": "reach"
+     }
+    },
+    "flashlight standing": {
+     "type": "count",
+     "cases": {
+      "L07_00:flashlight standing": true,
+      "L07_01:flashlight standing": true,
+      "L07_02:flashlight standing": true,
+      "L07_03:flashlight standing": true,
+      "L07_04:flashlight standing": true,
+      "L07_sweep/look:flashlight standing": true
+     },
+     "why": {}
+    },
+    "white ball": {
+     "type": "count",
+     "cases": {
+      "L07_00:white ball": true,
+      "L07_01:white ball": true,
+      "L07_02:white ball": true,
+      "L07_03:white ball": true,
+      "L07_04:white ball": true,
+      "L07_sweep/look:white ball": true
+     },
+     "why": {}
+    }
+   },
+   "eyes_to_bin": {
+    "coke can": {
+     "type": "count",
+     "cases": {
+      "L01_00:coke can": true,
+      "L01_01:coke can": true,
+      "L01_02:coke can": true,
+      "L01_03:coke can": true,
+      "L01_04:coke can": true,
+      "L01_sweep/look:coke can": true,
+      "L03_00:coke can": false,
+      "L03_01:coke can": false,
+      "L03_02:coke can": false,
+      "L03_03:coke can": false,
+      "L03_04:coke can": true,
+      "L03_sweep/look:coke can": true,
+      "L05_00:coke can": true,
+      "L05_01:coke can": true,
+      "L05_02:coke can": true,
+      "L05_03:coke can": true,
+      "L05_04:coke can": true,
+      "L05_sweep/look:coke can": true,
+      "L06_00:coke can": false,
+      "L06_01:coke can": false,
+      "L06_02:coke can": false,
+      "L06_03:coke can": false,
+      "L06_04:coke can": false,
+      "L06_sweep/look:coke can": false,
+      "L08_00:coke can": false,
+      "L08_01:coke can": false,
+      "L08_02:coke can": false,
+      "L08_03:coke can": false,
+      "L08_04:coke can": true,
+      "L08_sweep/look:coke can": false,
+      "L09b_00:coke can": true,
+      "L09b_01:coke can": false,
+      "L09b_02:coke can": true,
+      "L09b_03:coke can": true,
+      "L09b_04:coke can": false,
+      "L09b_sweep/look:coke can": true,
+      "L10_00:coke can": false,
+      "L10_01:coke can": false,
+      "L10_02:coke can": false,
+      "L10_03:coke can": true,
+      "L10_04:coke can": false,
+      "L10_sweep/look:coke can": false
+     },
+     "why": {
+      "L03_00:coke can": "reach",
+      "L03_01:coke can": "reach",
+      "L03_02:coke can": "reach",
+      "L03_03:coke can": "reach",
+      "L06_00:coke can": "eyes: not offered",
+      "L06_01:coke can": "reach",
+      "L06_02:coke can": "reach",
+      "L06_03:coke can": "eyes: not offered",
+      "L06_04:coke can": "reach",
+      "L06_sweep/look:coke can": "reach",
+      "L08_00:coke can": "reach",
+      "L08_01:coke can": "reach",
+      "L08_02:coke can": "too close",
+      "L08_03:coke can": "reach",
+      "L08_sweep/look:coke can": "reach",
+      "L09b_01:coke can": "too close",
+      "L09b_04:coke can": "reach",
+      "L10_00:coke can": "reach",
+      "L10_01:coke can": "reach",
+      "L10_02:coke can": "reach",
+      "L10_04:coke can": "reach",
+      "L10_sweep/look:coke can": "reach"
+     }
+    },
+    "rubiks cube": {
+     "type": "count",
+     "cases": {
+      "L02_00:rubiks cube": false,
+      "L02_01:rubiks cube": false,
+      "L02_02:rubiks cube": false,
+      "L02_03:rubiks cube": false,
+      "L02_04:rubiks cube": false,
+      "L02_sweep/look:rubiks cube": false,
+      "L03_00:rubiks cube": true,
+      "L03_01:rubiks cube": true,
+      "L03_02:rubiks cube": true,
+      "L03_03:rubiks cube": true,
+      "L03_04:rubiks cube": true,
+      "L03_sweep/look:rubiks cube": true,
+      "L05_00:rubiks cube": true,
+      "L05_01:rubiks cube": true,
+      "L05_02:rubiks cube": true,
+      "L05_03:rubiks cube": true,
+      "L05_04:rubiks cube": true,
+      "L05_sweep/look:rubiks cube": true,
+      "L06_00:rubiks cube": false,
+      "L06_01:rubiks cube": false,
+      "L06_02:rubiks cube": false,
+      "L06_03:rubiks cube": false,
+      "L06_04:rubiks cube": false,
+      "L06_sweep/look:rubiks cube": false,
+      "L08_00:rubiks cube": true,
+      "L08_01:rubiks cube": true,
+      "L08_02:rubiks cube": true,
+      "L08_03:rubiks cube": true,
+      "L08_04:rubiks cube": true,
+      "L08_sweep/look:rubiks cube": true,
+      "L09b_00:rubiks cube": false,
+      "L09b_01:rubiks cube": false,
+      "L09b_02:rubiks cube": false,
+      "L09b_03:rubiks cube": false,
+      "L09b_04:rubiks cube": false,
+      "L09b_sweep/look:rubiks cube": false,
+      "L10_00:rubiks cube": false,
+      "L10_01:rubiks cube": false,
+      "L10_02:rubiks cube": false,
+      "L10_03:rubiks cube": false,
+      "L10_04:rubiks cube": false,
+      "L10_sweep/look:rubiks cube": false
+     },
+     "why": {
+      "L02_00:rubiks cube": "bin too far",
+      "L02_01:rubiks cube": "bin too far",
+      "L02_02:rubiks cube": "bin too far",
+      "L02_03:rubiks cube": "bin too far",
+      "L02_04:rubiks cube": "bin too far",
+      "L02_sweep/look:rubiks cube": "bin too far",
+      "L06_00:rubiks cube": "reach",
+      "L06_01:rubiks cube": "eyes: not offered",
+      "L06_02:rubiks cube": "eyes: not offered",
+      "L06_03:rubiks cube": "reach",
+      "L06_04:rubiks cube": "eyes: not offered",
+      "L06_sweep/look:rubiks cube": "eyes: not offered",
+      "L09b_00:rubiks cube": "too far",
+      "L09b_01:rubiks cube": "too far",
+      "L09b_02:rubiks cube": "too far",
+      "L09b_03:rubiks cube": "too far",
+      "L09b_04:rubiks cube": "too far",
+      "L09b_sweep/look:rubiks cube": "too far",
+      "L10_00:rubiks cube": "bin too far",
+      "L10_01:rubiks cube": "bin too far",
+      "L10_02:rubiks cube": "bin too far",
+      "L10_03:rubiks cube": "bin too far",
+      "L10_04:rubiks cube": "bin too far",
+      "L10_sweep/look:rubiks cube": "bin too far"
+     }
+    },
+    "clear bottle": {
+     "type": "count",
+     "cases": {
+      "L03_00:clear bottle": true,
+      "L03_01:clear bottle": true,
+      "L03_02:clear bottle": true,
+      "L03_03:clear bottle": true,
+      "L03_04:clear bottle": true,
+      "L03_sweep/look:clear bottle": true,
+      "L07_00:clear bottle": false,
+      "L07_01:clear bottle": false,
+      "L07_02:clear bottle": false,
+      "L07_03:clear bottle": false,
+      "L07_04:clear bottle": true,
+      "L07_sweep/look:clear bottle": true,
+      "L08_00:clear bottle": true,
+      "L08_01:clear bottle": true,
+      "L08_02:clear bottle": true,
+      "L08_03:clear bottle": true,
+      "L08_04:clear bottle": true,
+      "L08_sweep/look:clear bottle": true,
+      "L09b_00:clear bottle": true,
+      "L09b_01:clear bottle": false,
+      "L09b_02:clear bottle": true,
+      "L09b_03:clear bottle": true,
+      "L09b_04:clear bottle": true,
+      "L09b_sweep/look:clear bottle": true
+     },
+     "why": {
+      "L07_00:clear bottle": "too close",
+      "L07_01:clear bottle": "reach",
+      "L07_02:clear bottle": "reach",
+      "L07_03:clear bottle": "reach",
+      "L09b_01:clear bottle": "too close"
+     }
+    },
+    "paper cup": {
+     "type": "count",
+     "cases": {
+      "L03_00:paper cup": false,
+      "L03_01:paper cup": false,
+      "L03_02:paper cup": false,
+      "L03_03:paper cup": false,
+      "L03_04:paper cup": false,
+      "L03_sweep/look:paper cup": false,
+      "L05_00:paper cup": true,
+      "L05_01:paper cup": true,
+      "L05_02:paper cup": true,
+      "L05_03:paper cup": true,
+      "L05_04:paper cup": true,
+      "L05_sweep/look:paper cup": true,
+      "L06_00:paper cup": false,
+      "L06_01:paper cup": false,
+      "L06_02:paper cup": false,
+      "L06_03:paper cup": false,
+      "L06_04:paper cup": false,
+      "L06_sweep/look:paper cup": false,
+      "L08_00:paper cup": false,
+      "L08_01:paper cup": false,
+      "L08_02:paper cup": false,
+      "L08_03:paper cup": false,
+      "L08_04:paper cup": false,
+      "L08_sweep/look:paper cup": false,
+      "L09b_00:paper cup": false,
+      "L09b_01:paper cup": false,
+      "L09b_02:paper cup": false,
+      "L09b_03:paper cup": false,
+      "L09b_04:paper cup": false,
+      "L09b_sweep/look:paper cup": false,
+      "L10_00:paper cup": false,
+      "L10_01:paper cup": false,
+      "L10_02:paper cup": false,
+      "L10_03:paper cup": false,
+      "L10_04:paper cup": false,
+      "L10_sweep/look:paper cup": false
+     },
+     "why": {
+      "L03_00:paper cup": "reach",
+      "L03_01:paper cup": "reach",
+      "L03_02:paper cup": "too close",
+      "L03_03:paper cup": "reach",
+      "L03_04:paper cup": "too close",
+      "L03_sweep/look:paper cup": "too close",
+      "L06_00:paper cup": "reach",
+      "L06_01:paper cup": "reach",
+      "L06_02:paper cup": "reach",
+      "L06_03:paper cup": "other",
+      "L06_04:paper cup": "other",
+      "L06_sweep/look:paper cup": "other",
+      "L08_00:paper cup": "reach",
+      "L08_01:paper cup": "too close",
+      "L08_02:paper cup": "other",
+      "L08_03:paper cup": "too close",
+      "L08_04:paper cup": "too close",
+      "L08_sweep/look:paper cup": "too close",
+      "L09b_00:paper cup": "reach",
+      "L09b_01:paper cup": "too close",
+      "L09b_02:paper cup": "reach",
+      "L09b_03:paper cup": "too close",
+      "L09b_04:paper cup": "reach",
+      "L09b_sweep/look:paper cup": "reach",
+      "L10_00:paper cup": "eyes: not offered",
+      "L10_01:paper cup": "eyes: not offered",
+      "L10_02:paper cup": "eyes: not offered",
+      "L10_03:paper cup": "other",
+      "L10_04:paper cup": "eyes: not offered",
+      "L10_sweep/look:paper cup": "reach"
+     }
+    },
+    "black sock": {
+     "type": "count",
+     "cases": {
+      "L04_00:black sock": true,
+      "L04_01:black sock": true,
+      "L04_02:black sock": true,
+      "L04_03:black sock": false,
+      "L04_04:black sock": true,
+      "L04_sweep/look:black sock": true,
+      "L08_00:black sock": false,
+      "L08_01:black sock": false,
+      "L08_02:black sock": true,
+      "L08_03:black sock": false,
+      "L08_04:black sock": false,
+      "L08_sweep/look:black sock": false,
+      "L10_00:black sock": false,
+      "L10_01:black sock": false,
+      "L10_02:black sock": false,
+      "L10_03:black sock": false,
+      "L10_04:black sock": false,
+      "L10_sweep/look:black sock": false
+     },
+     "why": {
+      "L04_03:black sock": "reach",
+      "L08_00:black sock": "bin too far",
+      "L08_01:black sock": "bin too far",
+      "L08_03:black sock": "bin too far",
+      "L08_04:black sock": "bin too far",
+      "L08_sweep/look:black sock": "bin too far",
+      "L10_00:black sock": "reach",
+      "L10_01:black sock": "reach",
+      "L10_02:black sock": "reach",
+      "L10_03:black sock": "too close",
+      "L10_04:black sock": "reach",
+      "L10_sweep/look:black sock": "reach"
+     }
+    },
+    "flashlight lying": {
+     "type": "count",
+     "cases": {
+      "L04_00:flashlight lying": false,
+      "L04_01:flashlight lying": false,
+      "L04_02:flashlight lying": false,
+      "L04_03:flashlight lying": false,
+      "L04_04:flashlight lying": false,
+      "L04_sweep/look:flashlight lying": false
+     },
+     "why": {
+      "L04_00:flashlight lying": "bin too far",
+      "L04_01:flashlight lying": "bin too far",
+      "L04_02:flashlight lying": "bin too far",
+      "L04_03:flashlight lying": "bin too far",
+      "L04_04:flashlight lying": "bin too far",
+      "L04_sweep/look:flashlight lying": "bin too far"
+     }
+    },
+    "long screw": {
+     "type": "count",
+     "cases": {
+      "L04_00:long screw": false,
+      "L04_01:long screw": false,
+      "L04_02:long screw": false,
+      "L04_03:long screw": false,
+      "L04_04:long screw": false,
+      "L04_sweep/look:long screw": false,
+      "L07_00:long screw": false,
+      "L07_01:long screw": false,
+      "L07_02:long screw": false,
+      "L07_03:long screw": false,
+      "L07_04:long screw": false,
+      "L07_sweep/look:long screw": false
+     },
+     "why": {
+      "L04_00:long screw": "reach",
+      "L04_01:long screw": "reach",
+      "L04_02:long screw": "reach",
+      "L04_03:long screw": "reach",
+      "L04_04:long screw": "reach",
+      "L04_sweep/look:long screw": "reach",
+      "L07_00:long screw": "reach",
+      "L07_01:long screw": "eyes: not offered",
+      "L07_02:long screw": "reach",
+      "L07_03:long screw": "eyes: not offered",
+      "L07_04:long screw": "reach",
+      "L07_sweep/look:long screw": "reach"
+     }
+    },
+    "yellow ball": {
+     "type": "count",
+     "cases": {
+      "L04_00:yellow ball": true,
+      "L04_01:yellow ball": true,
+      "L04_02:yellow ball": true,
+      "L04_03:yellow ball": true,
+      "L04_04:yellow ball": true,
+      "L04_sweep/look:yellow ball": true,
+      "L05_00:yellow ball": true,
+      "L05_01:yellow ball": true,
+      "L05_02:yellow ball": true,
+      "L05_03:yellow ball": true,
+      "L05_04:yellow ball": false,
+      "L05_sweep/look:yellow ball": true,
+      "L08_00:yellow ball": true,
+      "L08_01:yellow ball": true,
+      "L08_02:yellow ball": true,
+      "L08_03:yellow ball": true,
+      "L08_04:yellow ball": false,
+      "L08_sweep/look:yellow ball": false
+     },
+     "why": {
+      "L05_04:yellow ball": "reach",
+      "L08_04:yellow ball": "reach",
+      "L08_sweep/look:yellow ball": "reach"
+     }
+    },
+    "flashlight standing": {
+     "type": "count",
+     "cases": {
+      "L07_00:flashlight standing": true,
+      "L07_01:flashlight standing": true,
+      "L07_02:flashlight standing": true,
+      "L07_03:flashlight standing": true,
+      "L07_04:flashlight standing": true,
+      "L07_sweep/look:flashlight standing": true
+     },
+     "why": {}
+    },
+    "white ball": {
+     "type": "count",
+     "cases": {
+      "L07_00:white ball": true,
+      "L07_01:white ball": true,
+      "L07_02:white ball": true,
+      "L07_03:white ball": true,
+      "L07_04:white ball": true,
+      "L07_sweep/look:white ball": true
+     },
+     "why": {}
+    }
+   },
+   "rehearse_s": {
+    "coke can": {
+     "type": "value",
+     "cases": {
+      "L01_00:coke can": 15.7,
+      "L01_01:coke can": 17.6,
+      "L01_02:coke can": 16.2,
+      "L01_03:coke can": 15.7,
+      "L01_04:coke can": 17.3,
+      "L01_sweep/look:coke can": 17.6,
+      "L03_00:coke can": 8.5,
+      "L03_01:coke can": 8.0,
+      "L03_02:coke can": 31.8,
+      "L03_03:coke can": 8.8,
+      "L03_04:coke can": 31.5,
+      "L03_sweep/look:coke can": 44.3,
+      "L05_00:coke can": 11.8,
+      "L05_01:coke can": 13.4,
+      "L05_02:coke can": 13.8,
+      "L05_03:coke can": 13.4,
+      "L05_04:coke can": 12.2,
+      "L05_sweep/look:coke can": 12.8,
+      "L06_01:coke can": 4.7,
+      "L06_02:coke can": 4.8,
+      "L06_04:coke can": 5.4,
+      "L06_sweep/look:coke can": 5.7,
+      "L08_00:coke can": 20.1,
+      "L08_01:coke can": 18.2,
+      "L08_02:coke can": 24.0,
+      "L08_03:coke can": 22.2,
+      "L08_04:coke can": 19.4,
+      "L08_sweep/look:coke can": 20.4,
+      "L09b_00:coke can": 11.4,
+      "L09b_01:coke can": 5.2,
+      "L09b_02:coke can": 11.0,
+      "L09b_03:coke can": 10.9,
+      "L09b_04:coke can": 4.7,
+      "L09b_sweep/look:coke can": 11.8,
+      "L10_00:coke can": 22.9,
+      "L10_01:coke can": 22.8,
+      "L10_02:coke can": 22.8,
+      "L10_03:coke can": 27.1,
+      "L10_04:coke can": 20.2,
+      "L10_sweep/look:coke can": 20.3
+     },
+     "why": {}
+    },
+    "rubiks cube": {
+     "type": "value",
+     "cases": {
+      "L02_00:rubiks cube": 3.5,
+      "L02_01:rubiks cube": 3.0,
+      "L02_02:rubiks cube": 3.1,
+      "L02_03:rubiks cube": 3.0,
+      "L02_04:rubiks cube": 2.9,
+      "L02_sweep/look:rubiks cube": 2.8,
+      "L03_00:rubiks cube": 12.4,
+      "L03_01:rubiks cube": 11.1,
+      "L03_02:rubiks cube": 10.0,
+      "L03_03:rubiks cube": 13.8,
+      "L03_04:rubiks cube": 14.7,
+      "L03_sweep/look:rubiks cube": 12.5,
+      "L05_00:rubiks cube": 7.8,
+      "L05_01:rubiks cube": 8.9,
+      "L05_02:rubiks cube": 8.8,
+      "L05_03:rubiks cube": 8.9,
+      "L05_04:rubiks cube": 7.8,
+      "L05_sweep/look:rubiks cube": 8.5,
+      "L06_00:rubiks cube": 5.3,
+      "L06_03:rubiks cube": 4.9,
+      "L08_00:rubiks cube": 15.2,
+      "L08_01:rubiks cube": 8.7,
+      "L08_02:rubiks cube": 9.0,
+      "L08_03:rubiks cube": 21.2,
+      "L08_04:rubiks cube": 18.0,
+      "L08_sweep/look:rubiks cube": 9.1,
+      "L09b_00:rubiks cube": 4.2,
+      "L09b_01:rubiks cube": 4.4,
+      "L09b_02:rubiks cube": 4.1,
+      "L09b_03:rubiks cube": 4.0,
+      "L09b_04:rubiks cube": 4.2,
+      "L09b_sweep/look:rubiks cube": 4.5,
+      "L10_00:rubiks cube": 2.0,
+      "L10_01:rubiks cube": 2.1,
+      "L10_02:rubiks cube": 2.0,
+      "L10_03:rubiks cube": 2.1,
+      "L10_04:rubiks cube": 1.8,
+      "L10_sweep/look:rubiks cube": 2.2
+     },
+     "why": {}
+    },
+    "clear bottle": {
+     "type": "value",
+     "cases": {
+      "L03_00:clear bottle": 13.8,
+      "L03_01:clear bottle": 11.2,
+      "L03_02:clear bottle": 21.3,
+      "L03_03:clear bottle": 13.9,
+      "L03_04:clear bottle": 14.2,
+      "L03_sweep/look:clear bottle": 15.1,
+      "L07_00:clear bottle": 32.5,
+      "L07_01:clear bottle": 31.4,
+      "L07_02:clear bottle": 32.8,
+      "L07_03:clear bottle": 29.0,
+      "L07_04:clear bottle": 28.6,
+      "L07_sweep/look:clear bottle": 28.2,
+      "L08_00:clear bottle": 9.7,
+      "L08_01:clear bottle": 8.0,
+      "L08_02:clear bottle": 8.1,
+      "L08_03:clear bottle": 9.0,
+      "L08_04:clear bottle": 7.0,
+      "L08_sweep/look:clear bottle": 8.0,
+      "L09b_00:clear bottle": 8.0,
+      "L09b_01:clear bottle": 6.5,
+      "L09b_02:clear bottle": 7.5,
+      "L09b_03:clear bottle": 11.6,
+      "L09b_04:clear bottle": 9.7,
+      "L09b_sweep/look:clear bottle": 8.6
+     },
+     "why": {}
+    },
+    "paper cup": {
+     "type": "value",
+     "cases": {
+      "L03_00:paper cup": 9.4,
+      "L03_01:paper cup": 7.9,
+      "L03_02:paper cup": 27.6,
+      "L03_03:paper cup": 9.7,
+      "L03_04:paper cup": 22.1,
+      "L03_sweep/look:paper cup": 26.4,
+      "L05_00:paper cup": 8.4,
+      "L05_01:paper cup": 26.3,
+      "L05_02:paper cup": 25.9,
+      "L05_03:paper cup": 18.0,
+      "L05_04:paper cup": 14.7,
+      "L05_sweep/look:paper cup": 24.0,
+      "L06_00:paper cup": 8.9,
+      "L06_01:paper cup": 16.5,
+      "L06_02:paper cup": 18.5,
+      "L06_03:paper cup": 1.5,
+      "L06_04:paper cup": 1.8,
+      "L06_sweep/look:paper cup": 1.8,
+      "L08_00:paper cup": 16.5,
+      "L08_01:paper cup": 16.6,
+      "L08_02:paper cup": 1.3,
+      "L08_03:paper cup": 17.2,
+      "L08_04:paper cup": 16.7,
+      "L08_sweep/look:paper cup": 16.7,
+      "L09b_00:paper cup": 7.7,
+      "L09b_01:paper cup": 9.3,
+      "L09b_02:paper cup": 7.4,
+      "L09b_03:paper cup": 15.3,
+      "L09b_04:paper cup": 7.6,
+      "L09b_sweep/look:paper cup": 7.6,
+      "L10_03:paper cup": 1.5,
+      "L10_sweep/look:paper cup": 7.6
+     },
+     "why": {}
+    },
+    "black sock": {
+     "type": "value",
+     "cases": {
+      "L04_00:black sock": 17.7,
+      "L04_01:black sock": 15.8,
+      "L04_02:black sock": 23.9,
+      "L04_03:black sock": 4.9,
+      "L04_04:black sock": 37.4,
+      "L04_sweep/look:black sock": 11.7,
+      "L08_00:black sock": 1.7,
+      "L08_01:black sock": 1.7,
+      "L08_02:black sock": 6.2,
+      "L08_03:black sock": 1.9,
+      "L08_04:black sock": 2.0,
+      "L08_sweep/look:black sock": 1.7,
+      "L10_00:black sock": 9.2,
+      "L10_01:black sock": 22.2,
+      "L10_02:black sock": 9.6,
+      "L10_03:black sock": 18.0,
+      "L10_04:black sock": 8.0,
+      "L10_sweep/look:black sock": 6.1
+     },
+     "why": {}
+    },
+    "flashlight lying": {
+     "type": "value",
+     "cases": {
+      "L04_00:flashlight lying": 2.9,
+      "L04_01:flashlight lying": 2.6,
+      "L04_02:flashlight lying": 2.9,
+      "L04_03:flashlight lying": 2.9,
+      "L04_04:flashlight lying": 2.7,
+      "L04_sweep/look:flashlight lying": 2.5
+     },
+     "why": {}
+    },
+    "long screw": {
+     "type": "value",
+     "cases": {
+      "L04_00:long screw": 3.8,
+      "L04_01:long screw": 3.9,
+      "L04_02:long screw": 3.8,
+      "L04_03:long screw": 3.7,
+      "L04_04:long screw": 3.6,
+      "L04_sweep/look:long screw": 2.8,
+      "L07_00:long screw": 2.9,
+      "L07_02:long screw": 2.9,
+      "L07_04:long screw": 2.8,
+      "L07_sweep/look:long screw": 2.4
+     },
+     "why": {}
+    },
+    "yellow ball": {
+     "type": "value",
+     "cases": {
+      "L04_00:yellow ball": 31.1,
+      "L04_01:yellow ball": 16.9,
+      "L04_02:yellow ball": 34.5,
+      "L04_03:yellow ball": 34.7,
+      "L04_04:yellow ball": 30.0,
+      "L04_sweep/look:yellow ball": 8.7,
+      "L05_00:yellow ball": 9.8,
+      "L05_01:yellow ball": 10.7,
+      "L05_02:yellow ball": 15.2,
+      "L05_03:yellow ball": 9.4,
+      "L05_04:yellow ball": 3.0,
+      "L05_sweep/look:yellow ball": 21.2,
+      "L08_00:yellow ball": 12.7,
+      "L08_01:yellow ball": 11.2,
+      "L08_02:yellow ball": 12.6,
+      "L08_03:yellow ball": 11.6,
+      "L08_04:yellow ball": 3.2,
+      "L08_sweep/look:yellow ball": 3.0
+     },
+     "why": {}
+    },
+    "flashlight standing": {
+     "type": "value",
+     "cases": {
+      "L07_00:flashlight standing": 10.1,
+      "L07_01:flashlight standing": 9.0,
+      "L07_02:flashlight standing": 8.9,
+      "L07_03:flashlight standing": 8.4,
+      "L07_04:flashlight standing": 8.1,
+      "L07_sweep/look:flashlight standing": 7.9
+     },
+     "why": {}
+    },
+    "white ball": {
+     "type": "value",
+     "cases": {
+      "L07_00:white ball": 11.8,
+      "L07_01:white ball": 10.8,
+      "L07_02:white ball": 9.9,
+      "L07_03:white ball": 10.2,
+      "L07_04:white ball": 9.1,
+      "L07_sweep/look:white ball": 7.5
+     },
+     "why": {}
+    }
+   },
+   "grid": {
+    "coke can": {
+     "type": "count",
+     "cases": {
+      "A1": false,
+      "A2": false,
+      "A3": false,
+      "A4": false,
+      "A5": false,
+      "A6": false,
+      "B1": true,
+      "B2": true,
+      "B3": false,
+      "B4": true,
+      "B5": true,
+      "B6": false,
+      "C1": false,
+      "C2": true,
+      "C3": true,
+      "C4": true,
+      "C5": true,
+      "C6": false,
+      "D1": false,
+      "D2": false,
+      "D3": false,
+      "D4": false,
+      "D5": false,
+      "D6": false
+     },
+     "why": {
+      "A1": "reach",
+      "A2": "reach",
+      "A3": "reach",
+      "A4": "reach",
+      "A5": "reach",
+      "A6": "reach",
+      "B3": "reach",
+      "B6": "reach",
+      "C1": "reach",
+      "C6": "reach",
+      "D1": "reach",
+      "D2": "reach",
+      "D3": "reach",
+      "D4": "reach",
+      "D5": "reach",
+      "D6": "reach"
+     }
+    },
+    "rubiks cube": {
+     "type": "count",
+     "cases": {
+      "A1": false,
+      "A2": false,
+      "A3": false,
+      "A4": false,
+      "A5": false,
+      "A6": false,
+      "B1": false,
+      "B2": true,
+      "B3": false,
+      "B4": true,
+      "B5": true,
+      "B6": false,
+      "C1": true,
+      "C2": true,
+      "C3": false,
+      "C4": true,
+      "C5": true,
+      "C6": true,
+      "D1": false,
+      "D2": true,
+      "D3": true,
+      "D4": true,
+      "D5": true,
+      "D6": true
+     },
+     "why": {
+      "A1": "bin too far",
+      "A2": "too far",
+      "A3": "too far",
+      "A4": "bin too far",
+      "A5": "bin too far",
+      "A6": "bin too far",
+      "B1": "too far",
+      "B3": "reach",
+      "B6": "reach",
+      "C3": "reach",
+      "D1": "bin too far"
+     }
+    }
+   }
+  }
+ },
+ "grid": {
+  "coke can/A1": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot5t10: waypoint 0: misses by 61.9 mm). Still holding it.",
+   "grip": "l:side30@-20^35",
+   "picked": true,
+   "secs": 10.7,
+   "error": null
+  },
+  "coke can/A2": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot5t10: waypoint 0: misses by 65.0 mm). Still holding it.",
+   "grip": "l:side25@-20^35",
+   "picked": true,
+   "secs": 11.4,
+   "error": null
+  },
+  "coke can/A3": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (l:topa: waypoint 0: misses by 172.3 mm; rotated 2.6 deg off). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 12.6,
+   "error": null
+  },
+  "coke can/A4": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot5t10: waypoint 0: misses by 55.4 mm). Still holding it.",
+   "grip": "l:side25@-35^35",
+   "picked": true,
+   "secs": 18.4,
+   "error": null
+  },
+  "coke can/A5": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot0t10: waypoint 0: arm 19 mm from something). Still holding it.",
+   "grip": "l:side20@-35^35",
+   "picked": true,
+   "secs": 18.7,
+   "error": null
+  },
+  "coke can/A6": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot0t10: waypoint 0: arm 22 mm from something). Still holding it.",
+   "grip": "l:side20@-35^35",
+   "picked": true,
+   "secs": 18.4,
+   "error": null
+  },
+  "coke can/B1": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side20@+20^23~",
+   "picked": true,
+   "secs": 16.6,
+   "error": null
+  },
+  "coke can/B2": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side10@+10^23~",
+   "picked": true,
+   "secs": 33.4,
+   "error": null
+  },
+  "coke can/B3": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (r:topb: waypoint 0: misses by 161.1 mm; rotated 3.6 deg off). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 14.5,
+   "error": null
+  },
+  "coke can/B4": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side10@+20^23~",
+   "picked": true,
+   "secs": 37.5,
+   "error": null
+  },
+  "coke can/B5": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side10@+20^23~",
+   "picked": true,
+   "secs": 32.1,
+   "error": null
+  },
+  "coke can/B6": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (r:topc: waypoint 0: misses by 100.3 mm; rotated 2.3 deg off). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 19.7,
+   "error": null
+  },
+  "coke can/C1": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot0t12: waypoint 0: arm 21 mm from something). Still holding it.",
+   "grip": "l:side10@-65^23",
+   "picked": true,
+   "secs": 17.0,
+   "error": null
+  },
+  "coke can/C2": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side10@+20^35~",
+   "picked": true,
+   "secs": 14.3,
+   "error": null
+  },
+  "coke can/C3": {
+   "ok": true,
+   "why": null,
+   "grip": "l:side25@-65^35",
+   "picked": true,
+   "secs": 19.7,
+   "error": null
+  },
+  "coke can/C4": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side10@+35^23~",
+   "picked": true,
+   "secs": 32.4,
+   "error": null
+  },
+  "coke can/C5": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side20@+35^12~",
+   "picked": true,
+   "secs": 16.3,
+   "error": null
+  },
+  "coke can/C6": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot0t12: waypoint 1: misses by 5.7 mm; arm 20 mm from something). Still holding it.",
+   "grip": "l:side10@-65^35",
+   "picked": true,
+   "secs": 22.5,
+   "error": null
+  },
+  "coke can/D1": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot3t12: waypoint 0: misses by 46.8 mm). Still holding it.",
+   "grip": "l:side10@-65^23",
+   "picked": true,
+   "secs": 20.1,
+   "error": null
+  },
+  "coke can/D2": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot3t12: waypoint 0: misses by 32.8 mm). Still holding it.",
+   "grip": "l:side10@-65^23",
+   "picked": true,
+   "secs": 18.3,
+   "error": null
+  },
+  "coke can/D3": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot3t12: waypoint 0: misses by 20.8 mm). Still holding it.",
+   "grip": "l:side10@-65^23",
+   "picked": true,
+   "secs": 17.7,
+   "error": null
+  },
+  "coke can/D4": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot3t12: waypoint 0: misses by 21.5 mm). Still holding it.",
+   "grip": "l:side10@-80^23",
+   "picked": true,
+   "secs": 20.4,
+   "error": null
+  },
+  "coke can/D5": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot4t10: waypoint 0: misses by 91.9 mm). Still holding it.",
+   "grip": "l:side10@-80^23",
+   "picked": true,
+   "secs": 28.0,
+   "error": null
+  },
+  "coke can/D6": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot3t12: waypoint 0: misses by 49.0 mm). Still holding it.",
+   "grip": "l:side10@-50^35",
+   "picked": true,
+   "secs": 27.1,
+   "error": null
+  },
+  "rubiks cube/A1": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: the bin is out of reach for the left arm, the only one that takes it (more than 60 cm off)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 8.6,
+   "error": null
+  },
+  "rubiks cube/A2": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: out of reach for every grip; move the robot ~2 cm closer (or it ~2 cm toward the robot)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 11.1,
+   "error": null
+  },
+  "rubiks cube/A3": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: out of reach for every grip; move the robot ~3 cm closer (or it ~3 cm toward the robot)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 9.3,
+   "error": null
+  },
+  "rubiks cube/A4": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: the bin is out of reach for the left arm, the only one that takes it; move the robot ~2 cm closer (or the bin ~2 cm toward the robot)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 4.0,
+   "error": null
+  },
+  "rubiks cube/A5": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: the bin is out of reach for the left arm, the only one that takes it; move the robot ~4 cm closer (or the bin ~4 cm toward the robot)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 4.3,
+   "error": null
+  },
+  "rubiks cube/A6": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: the bin is out of reach for the left arm, the only one that takes it; move the robot ~4 cm closer (or the bin ~4 cm toward the robot)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 7.0,
+   "error": null
+  },
+  "rubiks cube/B1": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: out of reach for every grip; move the robot ~1 cm closer (or it ~1 cm toward the robot)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 11.5,
+   "error": null
+  },
+  "rubiks cube/B2": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side30@f1^2~",
+   "picked": true,
+   "secs": 32.7,
+   "error": null
+  },
+  "rubiks cube/B3": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (r:topb: waypoint 0: misses by 175.0 mm; rotated 4.4 deg off). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 9.4,
+   "error": null
+  },
+  "rubiks cube/B4": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side40@f1~",
+   "picked": true,
+   "secs": 22.0,
+   "error": null
+  },
+  "rubiks cube/B5": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side40@f1~",
+   "picked": true,
+   "secs": 16.9,
+   "error": null
+  },
+  "rubiks cube/B6": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (r:topb: waypoint 0: misses by 123.1 mm; rotated 3.1 deg off). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 9.5,
+   "error": null
+  },
+  "rubiks cube/C1": {
+   "ok": true,
+   "why": null,
+   "grip": "r:topb",
+   "picked": true,
+   "secs": 32.6,
+   "error": null
+  },
+  "rubiks cube/C2": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side30@f1^2~",
+   "picked": true,
+   "secs": 33.8,
+   "error": null
+  },
+  "rubiks cube/C3": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (r:side50@f0~: waypoint 0: misses by 52.6 mm). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 10.0,
+   "error": null
+  },
+  "rubiks cube/C4": {
+   "ok": true,
+   "why": null,
+   "grip": "r:topb",
+   "picked": true,
+   "secs": 26.4,
+   "error": null
+  },
+  "rubiks cube/C5": {
+   "ok": true,
+   "why": null,
+   "grip": "r:topb",
+   "picked": true,
+   "secs": 25.6,
+   "error": null
+  },
+  "rubiks cube/C6": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side60@f0^1",
+   "picked": true,
+   "secs": 20.8,
+   "error": null
+  },
+  "rubiks cube/D1": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: the bin is out of reach for the left arm, the only one that takes it; move the robot ~4 cm closer (or the bin ~4 cm toward the robot)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 5.2,
+   "error": null
+  },
+  "rubiks cube/D2": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side60@f1^1",
+   "picked": true,
+   "secs": 28.0,
+   "error": null
+  },
+  "rubiks cube/D3": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side50@f2^1~",
+   "picked": true,
+   "secs": 24.1,
+   "error": null
+  },
+  "rubiks cube/D4": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side30@f2^2~",
+   "picked": true,
+   "secs": 21.9,
+   "error": null
+  },
+  "rubiks cube/D5": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side60@f2^1~",
+   "picked": true,
+   "secs": 24.9,
+   "error": null
+  },
+  "rubiks cube/D6": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side60@f2~",
+   "picked": true,
+   "secs": 26.0,
+   "error": null
+  }
+ },
+ "agree": {}
+}

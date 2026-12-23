@@ -1,0 +1,208 @@
+# a1 20261204_121228_obj_2.json (scene as the robot ran it). Robot frame, metres.
+table:
+  near_x: 0.3919970029055038
+  height: 0.7749344406624732
+  depth: 1.2
+  length: 2.4
+  y: 0.5107065488990898
+bin:
+  x: 0.9335439798739935
+  y: 0.010431393274266398
+  size:
+  - 0.37714783156891984
+  - 0.29189767365299635
+  - 0.11469358229359883
+  z: 0.7749344406624732
+  yaw: 0.0
+items:
+- name: obj_1
+  kind: thing
+  shape: cylinder
+  dims:
+  - 0.0691870595838096
+  - 0.1199532102922278
+  x: 1.279670393783249
+  y: 0.9927664232366368
+  yaw: 0.0
+  mass: 0.2706
+  friction: 0.6
+  rgba:
+  - 0.24313725490196078
+  - 0.2196078431372549
+  - 0.19215686274509805
+  - 1.0
+  mass_std: 0.2165
+  friction_std: 0.25
+  pose_std:
+  - 0.0256
+  - 0.0
+  physics_source: default
+  physics_note: 'default: density x fitted volume'
+- name: obj_2
+  kind: thing
+  shape: box
+  dims:
+  - 0.07749766775732525
+  - 0.07441984636317944
+  - 0.07473049418817015
+  x: 0.6385509785337629
+  y: -0.13236521331874973
+  yaw: -1.3962634015954638
+  mass: 0.105
+  friction: 0.55
+  rgba:
+  - 0.42745098039215684
+  - 0.47843137254901963
+  - 0.49019607843137253
+  - 1.0
+  mass_std: 0.0475
+  friction_std: 0.08
+  pose_std:
+  - 0.0153
+  - 0.08
+  physics_source: catalogue
+  physics_note: cube via 'the white cube'
+- name: obj_3
+  kind: thing
+  shape: box
+  dims:
+  - 0.10016741139627516
+  - 0.13005866330791677
+  - 0.13329193398271477
+  x: 1.3004353805046853
+  y: -0.4094160682657678
+  yaw: 0.0
+  mass: 0.2605
+  friction: 0.6
+  rgba:
+  - 0.18823529411764706
+  - 0.20784313725490197
+  - 0.19607843137254902
+  - 1.0
+  mass_std: 0.2084
+  friction_std: 0.25
+  pose_std:
+  - 0.018
+  - 0.3
+  physics_source: default
+  physics_note: 'default: density x fitted volume'
+- name: obj_4
+  kind: thing
+  shape: box
+  dims:
+  - 0.11162796281723328
+  - 0.03997265728930996
+  - 0.012441574796725391
+  x: 1.004939494847679
+  y: 0.8607081390517447
+  yaw: 1.4835298641951802
+  mass: 0.02
+  friction: 0.6
+  rgba:
+  - 0.611764705882353
+  - 0.6196078431372549
+  - 0.5647058823529412
+  - 1.0
+  mass_std: 0.016
+  friction_std: 0.25
+  pose_std:
+  - 0.0101
+  - 0.08
+  physics_source: default
+  physics_note: 'default: density x fitted volume'
+- name: obj_5
+  kind: thing
+  shape: box
+  dims:
+  - 0.10250441568163204
+  - 0.06002456874639961
+  - 0.02235325100597524
+  x: 1.2260076794365153
+  y: -0.46549759961044807
+  yaw: -1.0465804024639977
+  mass: 0.0206
+  friction: 0.6
+  rgba:
+  - 0.32941176470588235
+  - 0.32941176470588235
+  - 0.25882352941176473
+  - 1.0
+  mass_std: 0.0165
+  friction_std: 0.25
+  pose_std:
+  - 0.0264
+  - 0.3
+  physics_source: default
+  physics_note: 'default: density x fitted volume'
+- name: obj_6
+  kind: thing
+  shape: box
+  dims:
+  - 0.013612832797317842
+  - 0.00924008110466712
+  - 0.1467485033751184
+  x: 0.6475549010376039
+  y: 0.3395079507297429
+  yaw: -1.4618962608513904
+  mass: 0.02
+  friction: 0.6
+  rgba:
+  - 0.5607843137254902
+  - 0.5803921568627451
+  - 0.49411764705882355
+  - 1.0
+  mass_std: 0.016
+  friction_std: 0.25
+  pose_std:
+  - 0.0117
+  - 0.08
+  physics_source: default
+  physics_note: 'default: density x fitted volume'
+- name: obj_9
+  kind: thing
+  shape: box
+  dims:
+  - 0.01742554027544657
+  - 0.007777760870129602
+  - 0.10129624836648532
+  x: 0.754340067035147
+  y: -0.3284142098115951
+  yaw: 0.8947937224142968
+  mass: 0.02
+  friction: 0.6
+  rgba:
+  - 0.3607843137254902
+  - 0.35294117647058826
+  - 0.3058823529411765
+  - 1.0
+  mass_std: 0.016
+  friction_std: 0.25
+  pose_std:
+  - 0.0117
+  - 0.08
+  physics_source: default
+  physics_note: 'default: density x fitted volume'
+- name: obj_10
+  kind: thing
+  shape: box
+  dims:
+  - 0.04552560082567214
+  - 0.009147380829530927
+  - 0.018586111604831146
+  x: 0.9334838285090341
+  y: -0.45111037816953437
+  yaw: -0.08460842698704285
+  mass: 0.02
+  friction: 0.6
+  rgba:
+  - 0.34901960784313724
+  - 0.3411764705882353
+  - 0.2627450980392157
+  - 1.0
+  mass_std: 0.016
+  friction_std: 0.25
+  pose_std:
+  - 0.0125
+  - 0.08
+  physics_source: default
+  physics_note: 'default: density x fitted volume'

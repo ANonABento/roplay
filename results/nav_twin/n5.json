@@ -1,0 +1,558 @@
+{
+ "table": {
+  "right": 10,
+  "n": 10,
+  "docked_5mm": 8,
+  "dock_normal_mm": {
+   "median": 1.5101734434738132,
+   "max": 7.103384735195104
+  },
+  "trials": [
+   {
+    "family": "table",
+    "seed": 0,
+    "phrase": "the edge of the table",
+    "want": "edge",
+    "got": "edge",
+    "spot_off": [
+     0.006757978220416785,
+     0.01217187147628973
+    ],
+    "right": true,
+    "person_seen": null,
+    "person_true": null,
+    "dock": [
+     0.0011291395711566052,
+     0.019303470996564983,
+     -0.008417085057151219
+    ],
+    "docked": true,
+    "dock_ok": true,
+    "notes": [],
+    "seconds": 9.149109924037475
+   },
+   {
+    "family": "table",
+    "seed": 1,
+    "phrase": "the left end of the table",
+    "want": "left end",
+    "got": "left end",
+    "spot_off": [
+     0.013633424240005932,
+     0.017373882743101365
+    ],
+    "right": true,
+    "person_seen": null,
+    "person_true": null,
+    "dock": [
+     0.000936831611262942,
+     0.0012449814341983082,
+     0.0022027199317573576
+    ],
+    "docked": true,
+    "dock_ok": true,
+    "notes": [],
+    "seconds": 10.808232104987837
+   },
+   {
+    "family": "table",
+    "seed": 2,
+    "phrase": "the right end of the table",
+    "want": "right end",
+    "got": "right end",
+    "spot_off": [
+     0.01590031918654294,
+     0.016453142230487217
+    ],
+    "right": true,
+    "person_seen": null,
+    "person_true": null,
+    "dock": [
+     -0.0018912073157910212,
+     0.008860434881778576,
+     0.001539658433425295
+    ],
+    "docked": true,
+    "dock_ok": true,
+    "notes": [],
+    "seconds": 9.96593035699334
+   },
+   {
+    "family": "table",
+    "seed": 3,
+    "phrase": "the far side of the table",
+    "want": "far side",
+    "got": "far side",
+    "spot_off": [
+     0.002235084835582272,
+     0.0022287182171876196
+    ],
+    "right": true,
+    "person_seen": null,
+    "person_true": null,
+    "dock": [
+     -4.274391821673689e-05,
+     -0.0021052179276621944,
+     -0.006715123043625315
+    ],
+    "docked": true,
+    "dock_ok": true,
+    "notes": [],
+    "seconds": 12.926747797988355
+   },
+   {
+    "family": "table",
+    "seed": 4,
+    "phrase": "the edge of the table",
+    "want": "edge",
+    "got": "edge",
+    "spot_off": [
+     0.009159027756083819,
+     0.011807906946802671
+    ],
+    "right": true,
+    "person_seen": null,
+    "person_true": null,
+    "dock": [
+     0.0009494993659819727,
+     0.014376551407280532,
+     -0.0010309314543563985
+    ],
+    "docked": true,
+    "dock_ok": true,
+    "notes": [],
+    "seconds": 5.659478298970498
+   },
+   {
+    "family": "table",
+    "seed": 5,
+    "phrase": "the left end of the table",
+    "want": "left end",
+    "got": "left end",
+    "spot_off": [
+     0.011871176116654253,
+     0.01056244149949137
+    ],
+    "right": true,
+    "person_seen": null,
+    "person_true": null,
+    "dock": [
+     -0.00535081727030432,
+     -0.004719632038816986,
+     -0.003136465384108167
+    ],
+    "docked": false,
+    "dock_ok": true,
+    "notes": [],
+    "seconds": 11.008458792988677
+   },
+   {
+    "family": "table",
+    "seed": 6,
+    "phrase": "the right end of the table",
+    "want": "right end",
+    "got": "right end",
+    "spot_off": [
+     0.007502500144831841,
+     0.006144410936944844
+    ],
+    "right": true,
+    "person_seen": null,
+    "person_true": null,
+    "dock": [
+     -0.003177913243016451,
+     0.0050439600767410745,
+     0.0038952449082909624
+    ],
+    "docked": true,
+    "dock_ok": true,
+    "notes": [],
+    "seconds": 9.62905500998022
+   },
+   {
+    "family": "table",
+    "seed": 7,
+    "phrase": "the far side of the table",
+    "want": "far side",
+    "got": "far side",
+    "spot_off": [
+     0.0053449289981540105,
+     0.007509877928239206
+    ],
+    "right": true,
+    "person_seen": null,
+    "person_true": null,
+    "dock": [
+     -0.004724598579210454,
+     0.013288391092342542,
+     0.0003757986448191808
+    ],
+    "docked": true,
+    "dock_ok": true,
+    "notes": [],
+    "seconds": 13.248894395015668
+   },
+   {
+    "family": "table",
+    "seed": 8,
+    "phrase": "the edge of the table",
+    "want": "edge",
+    "got": "edge",
+    "spot_off": [
+     0.003445233027958496,
+     0.004915058340293488
+    ],
+    "right": true,
+    "person_seen": null,
+    "person_true": null,
+    "dock": [
+     -0.0009085788450739372,
+     0.00515793788654395,
+     -0.0018662121399328768
+    ],
+    "docked": true,
+    "dock_ok": true,
+    "notes": [],
+    "seconds": 6.96303485496901
+   },
+   {
+    "family": "table",
+    "seed": 9,
+    "phrase": "the left end of the table",
+    "want": "left end",
+    "got": "left end",
+    "spot_off": [
+     0.005467619784896411,
+     0.005298207179031955
+    ],
+    "right": true,
+    "person_seen": null,
+    "person_true": null,
+    "dock": [
+     0.007103384735195104,
+     -0.00725003320409803,
+     0.0034231860788711543
+    ],
+    "docked": false,
+    "dock_ok": true,
+    "notes": [],
+    "seconds": 10.54058102198178
+   }
+  ]
+ },
+ "pingpong": {
+  "right": 10,
+  "n": 10,
+  "docked_5mm": 8,
+  "dock_normal_mm": {
+   "median": 1.3360580892565572,
+   "max": 6.48633657877263
+  },
+  "trials": [
+   {
+    "family": "pingpong",
+    "seed": 0,
+    "phrase": "take position at that end of the ping pong table",
+    "want": "left end",
+    "got": "left end",
+    "spot_off": [
+     0.018838869846658866,
+     0.001176294967028646
+    ],
+    "right": true,
+    "person_seen": [
+     2.493689662311402,
+     2.160966800833894
+    ],
+    "person_true": [
+     2.2462769957884654,
+     2.0895377744373462
+    ],
+    "dock": [
+     0.0024042474423872544,
+     0.006458850803521509,
+     -0.009270890564253786
+    ],
+    "docked": true,
+    "dock_ok": true,
+    "notes": [],
+    "seconds": 18.35102432902204
+   },
+   {
+    "family": "pingpong",
+    "seed": 1,
+    "phrase": "take position at that end of the ping pong table",
+    "want": "right end",
+    "got": "right end",
+    "spot_off": [
+     0.02046545216098838,
+     0.006953320471564162
+    ],
+    "right": true,
+    "person_seen": [
+     1.6425420564051267,
+     -2.4780095985002863
+    ],
+    "person_true": [
+     1.6857626196493023,
+     -2.434183173067218
+    ],
+    "dock": [
+     -0.0002768264266694515,
+     0.0060575852382177935,
+     -0.0006076667913976763
+    ],
+    "docked": true,
+    "dock_ok": true,
+    "notes": [
+     "speaker found by a head turn (3 looks)"
+    ],
+    "seconds": 15.200769985967781
+   },
+   {
+    "family": "pingpong",
+    "seed": 2,
+    "phrase": "take position at that end of the ping pong table",
+    "want": "left end",
+    "got": "left end",
+    "spot_off": [
+     0.02049826713427202,
+     0.0005201392160154583
+    ],
+    "right": true,
+    "person_seen": [
+     2.041228812807729,
+     2.283123137545508
+    ],
+    "person_true": [
+     2.0623352390705505,
+     2.2267873053746365
+    ],
+    "dock": [
+     0.0002814365623884252,
+     0.00445929590900237,
+     -0.007808797098292963
+    ],
+    "docked": true,
+    "dock_ok": true,
+    "notes": [
+     "speaker found by a head turn (2 looks)"
+    ],
+    "seconds": 20.167089077993296
+   },
+   {
+    "family": "pingpong",
+    "seed": 3,
+    "phrase": "take position at that end of the ping pong table",
+    "want": "right end",
+    "got": "right end",
+    "spot_off": [
+     0.027882944242956176,
+     0.0021211427729390664
+    ],
+    "right": true,
+    "person_seen": [
+     2.288553557149939,
+     -2.0515014656401
+    ],
+    "person_true": [
+     2.295164036301499,
+     -2.005598139281841
+    ],
+    "dock": [
+     5.626987562649472e-05,
+     0.005872825443727844,
+     -0.007314461996096533
+    ],
+    "docked": true,
+    "dock_ok": true,
+    "notes": [],
+    "seconds": 18.447517979016993
+   },
+   {
+    "family": "pingpong",
+    "seed": 4,
+    "phrase": "take position at that end of the ping pong table",
+    "want": "left end",
+    "got": "left end",
+    "spot_off": [
+     0.029546119418012193,
+     0.0027989144089239915
+    ],
+    "right": true,
+    "person_seen": [
+     1.6106256590386554,
+     2.0742548671098295
+    ],
+    "person_true": [
+     1.6551781961586862,
+     2.035738062914011
+    ],
+    "dock": [
+     0.0025273524284944557,
+     0.007972016741255972,
+     -0.0023663540092306867
+    ],
+    "docked": true,
+    "dock_ok": true,
+    "notes": [
+     "speaker found by a head turn (2 looks)"
+    ],
+    "seconds": 17.101929748023394
+   },
+   {
+    "family": "pingpong",
+    "seed": 5,
+    "phrase": "take position at that end of the ping pong table",
+    "want": "right end",
+    "got": "right end",
+    "spot_off": [
+     0.027013325639577875,
+     0.002072902191925685
+    ],
+    "right": true,
+    "person_seen": [
+     1.5504741174611718,
+     -2.282548861314509
+    ],
+    "person_true": [
+     1.5942118866302137,
+     -2.2460885734671474
+    ],
+    "dock": [
+     -0.00648633657877263,
+     -0.00040652206568646233,
+     -0.0024239662644407467
+    ],
+    "docked": false,
+    "dock_ok": true,
+    "notes": [
+     "speaker found by a head turn (3 looks)"
+    ],
+    "seconds": 17.123705492005683
+   },
+   {
+    "family": "pingpong",
+    "seed": 6,
+    "phrase": "take position at that end of the ping pong table",
+    "want": "left end",
+    "got": "left end",
+    "spot_off": [
+     0.0057257186522040905,
+     0.001002297472617819
+    ],
+    "right": true,
+    "person_seen": [
+     1.8260803006167965,
+     2.092048806258759
+    ],
+    "person_true": [
+     1.85469740472497,
+     2.040424466752252
+    ],
+    "dock": [
+     -0.001123847268163088,
+     0.006966357480187403,
+     -0.0046452211126193355
+    ],
+    "docked": true,
+    "dock_ok": true,
+    "notes": [
+     "speaker found by a head turn (2 looks)"
+    ],
+    "seconds": 12.338086078991182
+   },
+   {
+    "family": "pingpong",
+    "seed": 7,
+    "phrase": "take position at that end of the ping pong table",
+    "want": "right end",
+    "got": "right end",
+    "spot_off": [
+     0.0002577490568863538,
+     0.0022994115390746472
+    ],
+    "right": true,
+    "person_seen": [
+     1.4908114747525512,
+     -2.175030672334103
+    ],
+    "person_true": [
+     1.5269278963173498,
+     -2.145368858419186
+    ],
+    "dock": [
+     -0.0004846584907791646,
+     0.012362917290418718,
+     -0.0015838481771366375
+    ],
+    "docked": true,
+    "dock_ok": true,
+    "notes": [
+     "speaker found by a head turn (3 looks)"
+    ],
+    "seconds": 11.860341887979303
+   },
+   {
+    "family": "pingpong",
+    "seed": 8,
+    "phrase": "take position at that end of the ping pong table",
+    "want": "left end",
+    "got": "left end",
+    "spot_off": [
+     0.02633927945661246,
+     0.0008857303976665953
+    ],
+    "right": true,
+    "person_seen": [
+     1.499773736905923,
+     2.0089119568993246
+    ],
+    "person_true": [
+     1.5310956178966768,
+     1.9838252204759377
+    ],
+    "dock": [
+     -0.0015482689103500263,
+     0.0031865030216724098,
+     -0.008176107097733087
+    ],
+    "docked": true,
+    "dock_ok": true,
+    "notes": [
+     "speaker found by a head turn (2 looks)"
+    ],
+    "seconds": 12.696667010022793
+   },
+   {
+    "family": "pingpong",
+    "seed": 9,
+    "phrase": "take position at that end of the ping pong table",
+    "want": "right end",
+    "got": "right end",
+    "spot_off": [
+     0.03143212298804082,
+     0.003962118122879943
+    ],
+    "right": true,
+    "person_seen": [
+     2.063216298080895,
+     -2.0412620966340604
+    ],
+    "person_true": [
+     1.7947253122359765,
+     -1.9430837324462304
+    ],
+    "dock": [
+     0.005125645532785862,
+     -0.0021922307784300087,
+     0.0009333456092854853
+    ],
+    "docked": false,
+    "dock_ok": true,
+    "notes": [],
+    "seconds": 11.279806679987814
+   }
+  ]
+ }
+}

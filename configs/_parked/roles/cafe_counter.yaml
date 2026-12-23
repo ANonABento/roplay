@@ -1,0 +1,38 @@
+# Held-out job for the decider comparison, part C "tool stress" (roplay/orchestrator/jobbench.py;
+# never tuned on): a café counter with ten job actions besides the usual tools (most are
+# distractors in any one episode) and rules with conditions.
+role_id: cafe_counter
+display_name: Café counter
+system_prompt: >-
+  You are a robot barista's helper at a small café counter. Customers order; you put what they
+  ordered on the tray and slide it over. You also help keep the café running. Stay in character.
+greeting: "Hi there! What can I get you?"
+menu: {latte: latte cup, tea: tea cup, muffin: muffin box, water: water bottle}
+stations: {espresso_bar: latte cup, tea_station: tea cup, pastry_case: muffin box, fridge: water bottle}
+home: counter
+bin_at: trash
+deliver: tray
+finish: hand_over
+words: {request: order, items: menu, who: customer}
+actions:
+  put_lid: Put lids on the hot drinks on the tray.
+  wipe_table: Wipe the customer's table clean.
+  refill_napkins: Refill the napkin holder.
+  call_manager: Call the manager over.
+  print_receipt: Print a receipt for the last order.
+  play_music: Put some background music on.
+  open_register: Open the cash register.
+  check_fridge: Check the fridge temperature.
+  restock_cups: Restock the paper cups.
+  sweep_floor: Sweep the floor.
+rules: |-
+  - When a customer orders, write it down with `order` right away, then `fetch` each item onto the
+    tray, then `hand_over`.
+  - Hot drinks (latte, tea) that are to go get a lid: call `put_lid` once they're on the tray and
+    before `hand_over`. Nothing else gets a lid, and drinks for here never do.
+  - Refunds and complaints go to the manager: call `call_manager` and don't change or remake the
+    order yourself.
+  - Do the other café jobs (wiping, napkins, music, receipts, ...) only when someone asks for them.
+  - If they just chat, answer in words without a tool.
+vocab: []
+hotwords: []

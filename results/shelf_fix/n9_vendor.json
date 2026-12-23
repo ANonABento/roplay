@@ -1,0 +1,241 @@
+{
+ "summary": {
+  "vendor": {
+   "pass": 3,
+   "n": 10,
+   "at_shelf_s_median": 19.7,
+   "served_s_median": 106.8
+  }
+ },
+ "runs": [
+  {
+   "seed": 0,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": false,
+   "failed": {
+    "served": "tray has ['ginger ale'] (want ['ginger ale']), slid -0 cm"
+   },
+   "error": "",
+   "problems": [
+    "hand_over [failed]: Couldn't reach the tray's rim (329 mm off); the tray didn't move."
+   ],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 15.7
+   },
+   "at_shelf_s": 18.9,
+   "served_s": null,
+   "sim_s": 118.9,
+   "wall_s": 160.4
+  },
+  {
+   "seed": 1,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": false,
+   "failed": {
+    "nothing_dropped": "floor [], tipped ['ginger_ale_0']"
+   },
+   "error": "",
+   "problems": [],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 16.5
+   },
+   "at_shelf_s": 19.8,
+   "served_s": 96.4,
+   "sim_s": 96.4,
+   "wall_s": 54.8
+  },
+  {
+   "seed": 2,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "problems": [],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 16.5
+   },
+   "at_shelf_s": 19.7,
+   "served_s": 97.8,
+   "sim_s": 97.8,
+   "wall_s": 39.3
+  },
+  {
+   "seed": 3,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": false,
+   "failed": {
+    "nothing_dropped": "floor [], tipped ['ginger_ale_0']"
+   },
+   "error": "",
+   "problems": [],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 15.5
+   },
+   "at_shelf_s": 18.7,
+   "served_s": 106.6,
+   "sim_s": 106.6,
+   "wall_s": 35.4
+  },
+  {
+   "seed": 4,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": false,
+   "failed": {
+    "nothing_dropped": "floor [], tipped ['ginger_ale_0']"
+   },
+   "error": "",
+   "problems": [],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 15.7
+   },
+   "at_shelf_s": 18.9,
+   "served_s": 98.6,
+   "sim_s": 98.6,
+   "wall_s": 35.9
+  },
+  {
+   "seed": 5,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['ginger ale']), slid 23 cm"
+   },
+   "error": "",
+   "problems": [
+    "pick [failed]: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "fetch [failed]: Unsure: fetch ginger ale stopped at pick: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved."
+   ],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 15.7
+   },
+   "at_shelf_s": 19.0,
+   "served_s": 74.6,
+   "sim_s": 74.6,
+   "wall_s": 20.9
+  },
+  {
+   "seed": 6,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "problems": [],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 16.3
+   },
+   "at_shelf_s": 19.6,
+   "served_s": 114.1,
+   "sim_s": 114.1,
+   "wall_s": 34.6
+  },
+  {
+   "seed": 7,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "problems": [
+    "pick [failed]: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved."
+   ],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 16.4
+   },
+   "at_shelf_s": 19.7,
+   "served_s": 106.8,
+   "sim_s": 106.8,
+   "wall_s": 34.0
+  },
+  {
+   "seed": 8,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['ginger ale']), slid 22 cm"
+   },
+   "error": "",
+   "problems": [
+    "pick [failed]: Missed ginger_ale_0: the fingers stalled 5 mm narrower than the pads on it would (not where the plan put it), so let go before lifting. Backed off.",
+    "pick [failed]: Missed ginger_ale_0: the fingers stalled 6 mm narrower than the pads on it would (not where the plan put it), so let go before lifting. Backed off.",
+    "fetch [failed]: Unsure: fetch ginger ale stopped at pick: Missed ginger_ale_0: the fingers stalled 6 mm narrower than the pads on it would (not where the plan put it), so let go before lifting. Backed"
+   ],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 16.3
+   },
+   "at_shelf_s": 19.5,
+   "served_s": 133.9,
+   "sim_s": 133.9,
+   "wall_s": 44.2
+  },
+  {
+   "seed": 9,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['ginger ale']), slid 23 cm",
+    "nothing_dropped": "floor ['ginger_ale_0'], tipped []"
+   },
+   "error": "",
+   "problems": [
+    "place [failed]: ginger_ale_0 isn't in the hand any more: it slipped out on the way and is on the floor. The hand is empty.",
+    "fetch [failed]: Unsure: fetch ginger ale stopped at place: ginger_ale_0 isn't in the hand any more: it slipped out on the way and is on the floor. The hand is empty."
+   ],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 16.4
+   },
+   "at_shelf_s": 19.7,
+   "served_s": 83.7,
+   "sim_s": 83.7,
+   "wall_s": 42.8
+  }
+ ]
+}

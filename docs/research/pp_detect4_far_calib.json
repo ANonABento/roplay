@@ -1,0 +1,272 @@
+{
+ "samples": {
+  "20261216_145954_sensors": 0,
+  "20261216_150301_sensors": 0,
+  "20261216_151328_sensors": 16,
+  "20261216_153004_sensors": 0,
+  "20261216_153525_sensors": 0,
+  "20261216_154420_sensors": 20
+ },
+ "distinct_balls": {
+  "20261216_145954_sensors": 0,
+  "20261216_150301_sensors": 0,
+  "20261216_151328_sensors": 2,
+  "20261216_153004_sensors": 0,
+  "20261216_153525_sensors": 0,
+  "20261216_154420_sensors": 5
+ },
+ "terms": 1,
+ "fit_on": "train",
+ "correction_px": [
+  2.9922
+ ],
+ "rest": {
+  "train_before": {
+   "0-1.5": {
+    "n": 20,
+    "n_floor": 0,
+    "depth_err_p50_pct": 5.5,
+    "abs_err_p50_cm": 7.4,
+    "disp_err_p50_px": 2.36
+   },
+   "1.5-2.5": {
+    "n": 15,
+    "n_floor": 15,
+    "depth_err_p50_pct": 10.3,
+    "abs_err_p50_cm": 13.0,
+    "disp_err_p50_px": 4.57
+   },
+   "3.5-4.5": {
+    "n": 1,
+    "n_floor": 1,
+    "depth_err_p50_pct": -6.5,
+    "abs_err_p50_cm": 20.2,
+    "disp_err_p50_px": -1.37
+   }
+  },
+  "train_after": {
+   "0-1.5": {
+    "n": 20,
+    "n_floor": 0,
+    "depth_err_p50_pct": -1.4,
+    "abs_err_p50_cm": 1.9,
+    "disp_err_p50_px": -0.63
+   },
+   "1.5-2.5": {
+    "n": 15,
+    "n_floor": 15,
+    "depth_err_p50_pct": 3.3,
+    "abs_err_p50_cm": 4.2,
+    "disp_err_p50_px": 1.58
+   },
+   "3.5-4.5": {
+    "n": 1,
+    "n_floor": 1,
+    "depth_err_p50_pct": -18.1,
+    "abs_err_p50_cm": 56.1,
+    "disp_err_p50_px": -4.37
+   }
+  },
+  "heldout_before": {},
+  "heldout_after": {}
+ },
+ "gravity_correction_px": [
+  6.0455
+ ],
+ "gravity_rest_corr": {
+  "train_before": {
+   "0-1.5": {
+    "flights": 24,
+    "frames": 272,
+    "fall_p50": 11.59,
+    "fall_mean_w": 11.39
+   },
+   "1.5-2.5": {
+    "flights": 9,
+    "frames": 115,
+    "fall_p50": 12.01,
+    "fall_mean_w": 12.07
+   },
+   "2.5-3": {
+    "flights": 4,
+    "frames": 40,
+    "fall_p50": 8.38,
+    "fall_mean_w": 9.25
+   },
+   "3-3.5": {
+    "flights": 3,
+    "frames": 21,
+    "fall_p50": 8.99,
+    "fall_mean_w": 8.85
+   }
+  },
+  "train_after": {
+   "0-1.5": {
+    "flights": 24,
+    "frames": 272,
+    "fall_p50": 10.78,
+    "fall_mean_w": 10.74
+   },
+   "1.5-2.5": {
+    "flights": 10,
+    "frames": 125,
+    "fall_p50": 10.84,
+    "fall_mean_w": 10.96
+   },
+   "2.5-3": {
+    "flights": 6,
+    "frames": 51,
+    "fall_p50": 7.38,
+    "fall_mean_w": 7.4
+   }
+  },
+  "heldout_before": {
+   "0-1.5": {
+    "flights": 9,
+    "frames": 102,
+    "fall_p50": 11.53,
+    "fall_mean_w": 12.24
+   },
+   "1.5-2.5": {
+    "flights": 8,
+    "frames": 103,
+    "fall_p50": 11.65,
+    "fall_mean_w": 13.04
+   },
+   "2.5-3": {
+    "flights": 8,
+    "frames": 70,
+    "fall_p50": 6.67,
+    "fall_mean_w": 7.95
+   }
+  },
+  "heldout_after": {
+   "0-1.5": {
+    "flights": 11,
+    "frames": 133,
+    "fall_p50": 10.8,
+    "fall_mean_w": 11.74
+   },
+   "1.5-2.5": {
+    "flights": 8,
+    "frames": 87,
+    "fall_p50": 10.71,
+    "fall_mean_w": 11.36
+   },
+   "2.5-3": {
+    "flights": 6,
+    "frames": 55,
+    "fall_p50": 5.97,
+    "fall_mean_w": 6.5
+   }
+  }
+ },
+ "gravity_gravity_corr": {
+  "train_before": {
+   "0-1.5": {
+    "flights": 24,
+    "frames": 272,
+    "fall_p50": 11.59,
+    "fall_mean_w": 11.39
+   },
+   "1.5-2.5": {
+    "flights": 9,
+    "frames": 115,
+    "fall_p50": 12.01,
+    "fall_mean_w": 12.07
+   },
+   "2.5-3": {
+    "flights": 4,
+    "frames": 40,
+    "fall_p50": 8.38,
+    "fall_mean_w": 9.25
+   },
+   "3-3.5": {
+    "flights": 3,
+    "frames": 21,
+    "fall_p50": 8.99,
+    "fall_mean_w": 8.85
+   }
+  },
+  "train_after": {
+   "0-1.5": {
+    "flights": 25,
+    "frames": 291,
+    "fall_p50": 10.09,
+    "fall_mean_w": 10.15
+   },
+   "1.5-2.5": {
+    "flights": 14,
+    "frames": 150,
+    "fall_p50": 9.5,
+    "fall_mean_w": 8.98
+   },
+   "2.5-3": {
+    "flights": 1,
+    "frames": 7,
+    "fall_p50": 6.86,
+    "fall_mean_w": 6.86
+   }
+  },
+  "heldout_before": {
+   "0-1.5": {
+    "flights": 9,
+    "frames": 102,
+    "fall_p50": 11.53,
+    "fall_mean_w": 12.24
+   },
+   "1.5-2.5": {
+    "flights": 8,
+    "frames": 103,
+    "fall_p50": 11.65,
+    "fall_mean_w": 13.04
+   },
+   "2.5-3": {
+    "flights": 8,
+    "frames": 70,
+    "fall_p50": 6.67,
+    "fall_mean_w": 7.95
+   }
+  },
+  "heldout_after": {
+   "0-1.5": {
+    "flights": 12,
+    "frames": 142,
+    "fall_p50": 10.2,
+    "fall_mean_w": 11.01
+   },
+   "1.5-2.5": {
+    "flights": 13,
+    "frames": 133,
+    "fall_p50": 7.19,
+    "fall_mean_w": 8.55
+   }
+  }
+ },
+ "rest_with_gravity_corr": {
+  "train_after": {
+   "0-1.5": {
+    "n": 20,
+    "n_floor": 0,
+    "depth_err_p50_pct": -7.5,
+    "abs_err_p50_cm": 10.0,
+    "disp_err_p50_px": -3.68
+   },
+   "1.5-2.5": {
+    "n": 15,
+    "n_floor": 15,
+    "depth_err_p50_pct": -2.9,
+    "abs_err_p50_cm": 3.7,
+    "disp_err_p50_px": -1.47
+   },
+   "3.5-4.5": {
+    "n": 1,
+    "n_floor": 1,
+    "depth_err_p50_pct": -27.3,
+    "abs_err_p50_cm": 84.7,
+    "disp_err_p50_px": -7.42
+   }
+  },
+  "heldout_after": {}
+ }
+}

@@ -1,0 +1,5 @@
+00:23:35 thor-qwen3.8-27b-nvfp4-spec-v4-trt16: start (first start builds the engines)
+up on :18090: Qwen3.8-27B-NVFP4 + spec (pid 3831212)
+thor-qwen3.8-27b-nvfp4-spec-v4-trt16 {'call_ok': 0.93, 'episode_ok': 0.444, 'hard_episode_ok': 0.667, 'latency_median_s': 1.19, 'latency_p90_s': 2.35} hard2 0.639
+stopped
+ALL DONE

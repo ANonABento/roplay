@@ -1,0 +1,50 @@
+{
+ "1a567c0ed791d3bc": {
+  "class": "conveyor belt",
+  "name": "metal conveyor belt",
+  "reply": "```json\n{\"class\": \"conveyor belt\", \"name\": \"metal conveyor belt\"}\n```",
+  "s": 1.055
+ },
+ "2ddd215e09facbdc": {
+  "class": "shelf",
+  "name": "metal shelf",
+  "reply": "```json\n{\"class\": \"shelf\", \"name\": \"metal shelf\"}\n```",
+  "s": 0.958
+ },
+ "5f796514355a9822": {
+  "class": "none",
+  "name": "dark curtain",
+  "reply": "```json\n{\"class\": \"other\", \"name\": \"dark curtain\"}\n```",
+  "s": 1.071
+ },
+ "79bfe6c74c67da9d": {
+  "class": "conveyor belt",
+  "name": "metal conveyor belt",
+  "reply": "```json\n{\"class\": \"conveyor belt\", \"name\": \"metal conveyor belt\"}\n```",
+  "s": 1.065
+ },
+ "8083305b1feef8b8": {
+  "class": "none",
+  "name": "white metal box",
+  "reply": "```json\n{\"class\": \"other\", \"name\": \"white metal box\"}\n```",
+  "s": 0.935
+ },
+ "96eca349219aa348": {
+  "class": "table",
+  "name": "white table",
+  "reply": "```json\n{\"class\": \"table\", \"name\": \"white table\"}\n```",
+  "s": 0.942
+ },
+ "a2e70d954282a066": {
+  "class": "conveyor belt",
+  "name": "metal conveyor belt",
+  "reply": "```json\n{\"class\": \"conveyor belt\", \"name\": \"metal conveyor belt\"}\n```",
+  "s": 1.067
+ },
+ "db5d43c091bb423f": {
+  "class": "table",
+  "name": "wooden table",
+  "reply": "```json\n{\"class\": \"table\", \"name\": \"wooden table\"}\n```",
+  "s": 0.947
+ }
+}

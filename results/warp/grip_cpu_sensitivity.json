@@ -1,0 +1,136 @@
+{
+ "pairs": 70,
+ "cpu_unstable_pairs": 5,
+ "flips": 4,
+ "flips_where_cpu_unstable": 2,
+ "flip_rows": [
+  {
+   "grip": "l:side50@f0^7~",
+   "draw": "default",
+   "cpu": false,
+   "warp": true,
+   "flip": true,
+   "cpu_nudged": [
+    false,
+    false,
+    true,
+    false
+   ],
+   "cpu_unstable": true
+  },
+  {
+   "grip": "r:side25@f1~",
+   "draw": "weak squeeze 20 N, one-point contacts",
+   "cpu": false,
+   "warp": true,
+   "flip": true,
+   "cpu_nudged": [
+    true,
+    false,
+    false,
+    false
+   ],
+   "cpu_unstable": true
+  },
+  {
+   "grip": "r:side50@f1^12~",
+   "draw": "heavier x1.25",
+   "cpu": true,
+   "warp": false,
+   "flip": true,
+   "cpu_nudged": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "cpu_unstable": false
+  },
+  {
+   "grip": "r:side50@f1^7~",
+   "draw": "heavier x1.25",
+   "cpu": true,
+   "warp": false,
+   "flip": true,
+   "cpu_nudged": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "cpu_unstable": false
+  }
+ ],
+ "unstable_rows": [
+  {
+   "grip": "l:side50@f0^7~",
+   "draw": "default",
+   "cpu": false,
+   "warp": true,
+   "flip": true,
+   "cpu_nudged": [
+    false,
+    false,
+    true,
+    false
+   ],
+   "cpu_unstable": true
+  },
+  {
+   "grip": "l:side50@f0^7~",
+   "draw": "weak squeeze 20 N, one-point contacts",
+   "cpu": false,
+   "warp": false,
+   "flip": false,
+   "cpu_nudged": [
+    false,
+    false,
+    true,
+    false
+   ],
+   "cpu_unstable": true
+  },
+  {
+   "grip": "r:side25@f1~",
+   "draw": "weak squeeze 20 N, one-point contacts",
+   "cpu": false,
+   "warp": true,
+   "flip": true,
+   "cpu_nudged": [
+    true,
+    false,
+    false,
+    false
+   ],
+   "cpu_unstable": true
+  },
+  {
+   "grip": "r:side25@f1~",
+   "draw": "low torsion 2 mm",
+   "cpu": false,
+   "warp": false,
+   "flip": false,
+   "cpu_nudged": [
+    true,
+    false,
+    true,
+    false
+   ],
+   "cpu_unstable": true
+  },
+  {
+   "grip": "r:side25@f1^7~",
+   "draw": "low mu (x0.94)",
+   "cpu": false,
+   "warp": false,
+   "flip": false,
+   "cpu_nudged": [
+    false,
+    false,
+    true,
+    false
+   ],
+   "cpu_unstable": true
+  }
+ ]
+}

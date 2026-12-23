@@ -1,0 +1,117 @@
+{
+ "request_delay_s": {
+  "n_lines": 48,
+  "min": 0.35,
+  "median": 1.4
+ },
+ "cases": {
+  "thor_est_k1_nothing": [
+   {
+    "glance_s": 0.426,
+    "period_s": 1.0,
+    "p_reply_waits": 0.0032,
+    "mean_wait_s": 0.0001,
+    "worst_wait_s": 0.076,
+    "gpu_share_while_someone_in_view": 0.426
+   },
+   {
+    "glance_s": 0.426,
+    "period_s": 2.0,
+    "p_reply_waits": 0.0016,
+    "mean_wait_s": 0.0001,
+    "worst_wait_s": 0.076,
+    "gpu_share_while_someone_in_view": 0.213
+   }
+  ],
+  "thor_est_k1_gesture": [
+   {
+    "glance_s": 0.426,
+    "period_s": 1.0,
+    "p_reply_waits": 0.0032,
+    "mean_wait_s": 0.0001,
+    "worst_wait_s": 0.076,
+    "gpu_share_while_someone_in_view": 0.426
+   },
+   {
+    "glance_s": 0.426,
+    "period_s": 2.0,
+    "p_reply_waits": 0.0016,
+    "mean_wait_s": 0.0001,
+    "worst_wait_s": 0.076,
+    "gpu_share_while_someone_in_view": 0.213
+   }
+  ],
+  "thor_est_k1_say": [
+   {
+    "glance_s": 1.051,
+    "period_s": 1.0,
+    "p_reply_waits": 0.0935,
+    "mean_wait_s": 0.0214,
+    "worst_wait_s": 0.701,
+    "gpu_share_while_someone_in_view": 1.0
+   },
+   {
+    "glance_s": 1.051,
+    "period_s": 2.0,
+    "p_reply_waits": 0.0492,
+    "mean_wait_s": 0.0113,
+    "worst_wait_s": 0.701,
+    "gpu_share_while_someone_in_view": 0.526
+   }
+  ],
+  "thor_est_k3_nothing": [
+   {
+    "glance_s": 0.711,
+    "period_s": 1.0,
+    "p_reply_waits": 0.0239,
+    "mean_wait_s": 0.003,
+    "worst_wait_s": 0.361,
+    "gpu_share_while_someone_in_view": 0.711
+   },
+   {
+    "glance_s": 0.711,
+    "period_s": 2.0,
+    "p_reply_waits": 0.012,
+    "mean_wait_s": 0.0015,
+    "worst_wait_s": 0.361,
+    "gpu_share_while_someone_in_view": 0.356
+   }
+  ],
+  "thor_est_k3_gesture": [
+   {
+    "glance_s": 0.711,
+    "period_s": 1.0,
+    "p_reply_waits": 0.0239,
+    "mean_wait_s": 0.003,
+    "worst_wait_s": 0.361,
+    "gpu_share_while_someone_in_view": 0.711
+   },
+   {
+    "glance_s": 0.711,
+    "period_s": 2.0,
+    "p_reply_waits": 0.012,
+    "mean_wait_s": 0.0015,
+    "worst_wait_s": 0.361,
+    "gpu_share_while_someone_in_view": 0.356
+   }
+  ],
+  "thor_est_k3_say": [
+   {
+    "glance_s": 1.336,
+    "period_s": 1.0,
+    "p_reply_waits": 0.1491,
+    "mean_wait_s": 0.0472,
+    "worst_wait_s": 0.986,
+    "gpu_share_while_someone_in_view": 1.0
+   },
+   {
+    "glance_s": 1.336,
+    "period_s": 2.0,
+    "p_reply_waits": 0.0996,
+    "mean_wait_s": 0.0316,
+    "worst_wait_s": 0.986,
+    "gpu_share_while_someone_in_view": 0.668
+   }
+  ]
+ }
+}

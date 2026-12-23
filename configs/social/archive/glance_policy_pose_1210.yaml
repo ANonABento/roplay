@@ -1,0 +1,52 @@
+# ARCHIVED 2026-12-10 (second round): the pose-gated policy (period G + pose-gate triggers + whole-frame skip),
+# replaced by the near gate (configs/social/glance_policy.yaml). Kept as it was for the archived bench
+# (roplay.social.trigger_bench; roplay.social.near_bench runs its "G2+rule-trigger+skip" as the comparison).
+#
+# When a glance may use the shared GPU (roplay.social.glance.GlancePolicy). Conversation has priority: the glance
+# and the decider are the same model on the same Edge-LLM server on the Thor, one request at a time.
+
+period_s: 2.0             # G: one glance per this many seconds at most (measured: 1 and 2)
+skip_when:                # the conversation's own states (voice loop / brain): no glance starts in these
+  - listening             # the person is speaking (VAD on): the decider's request comes when they stop
+  - deciding              # a decider call is in flight
+  - speaking              # the robot is talking (TTS on the same GPU on the Thor)
+  - looking               # the eyes' own VLM call (set-of-marks) uses the same server
+quiet_after_s: 1.0        # and not within this long after the last of them ended (a follow-up line is likely)
+blind_when_arms_move: true  # the robot's own arm in front of the camera: nothing to read (the pose watcher's rule)
+max_in_flight: 1          # never two glances at once
+stale_after_s: 3.0        # an answer whose newest frame is older than this when it arrives is dropped, not acted on
+cooldown_s: 6.0           # after a glance's gesture or line, no other gesture / line from the glance for this long
+                          # (the body lane also plays the same gesture once within 5 s, from any source)
+on_conversation: finish   # a line heard while a glance runs: finish (the glance completes; the decider waits) or
+                          # cancel (the client drops the request; whether Edge-LLM frees the GPU at once is not known)
+
+# --- skip a glance when nothing changed (user decision 2026-12-10) ---------------------------------------------------
+# The strip's frames against the last glance's newest frame, as 96-px grey thumbnails: the share of pixels that
+# changed by more than pixel_delta grey levels. Under min_share: "skipped: no change" (no model call). After the
+# robot's own arms moved the reference is reset to the first still view (their new place is not the person's change).
+skip_no_change: true
+change:
+  thumb_px: 96            # thumbnails' long side (the motion gate's own size, glance.yaml gate.motion_side_px)
+  pixel_delta: 20         # grey levels; the still clips change by 0.7-1.4 on average over 2 s (7 with a smoker's
+                          # smoke; results/social/glance_trigger_1210.json change_noise): a changed pixel is well above
+  min_share: 0.0045       # a hand and forearm (0.25 x 0.10 m) moving at 2 m (the watcher's "near") in the head camera
+                          # (fx 305 px, 640 x 400: configs/robots/agibot_g2_omnipicker.yaml): 582 px at its old place
+                          # and 582 at its new one = 1,164 / 256,000 px. Stated from geometry, not fitted on the clips
+refresh_s: null           # with someone in view and nothing changed, still glance this often (null: never)
+
+# --- glance at once on a pose-gate event (instead of waiting for the period) -----------------------------------------
+# The pose watcher (roplay.social.pose_gate) is the gate: no person in view, no glance. Its early signals start a
+# glance at once, still under the conversation rules above (not while busy, one in flight).
+# On the clip bench (results/social/glance_trigger_1210.json, Thor estimate): the three rule starts cut the delay from
+# 1.7-2.3 s to 1.2-1.6 s for +25 % glances; adding "appeared" and "moved" made +65 % glances, missed a wave in one
+# phase and answered one more wave aimed elsewhere: off.
+triggers:
+  appeared: false         # a person comes into view (a new track): MediaPipe re-finds people often (37 on the clips)
+  approached: true        # the watcher's approached (grew in view, then still and facing): the person arrives
+  hand_up: true           # a hand goes up at the shoulder or above, out to the side (the waved rule's start)
+  head_down: true         # the head starts to drop while standing still and facing (the bowed rule's start)
+  moved: false            # any big motion: nose or a wrist moves this far against the shoulders within motion_window_s
+  motion_torso: 0.3       # torso lengths: the bowed rule's own drop (configs/social/watcher.yaml bowed.drop)
+  motion_window_s: 0.5
+trigger_gap_s: 2.0        # at most one triggered glance per this long (= the period: triggers can at most double the rate)
+trigger_hold_s: 1.0       # a trigger blocked by the conversation waits this long, then lapses (the period takes over)

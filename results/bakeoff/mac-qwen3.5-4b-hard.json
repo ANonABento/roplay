@@ -1,0 +1,1018 @@
+{
+ "summary": {
+  "situations": 0,
+  "call_ok": null,
+  "say_ok": null,
+  "by_category": {},
+  "by_persona": {
+   "hothead": null,
+   "rookie": null,
+   "slacker": null
+  },
+  "latency_median_s": null,
+  "latency_p90_s": null,
+  "tool_call_latency_median_s": null,
+  "tokens_out_mean": null,
+  "errors": 0,
+  "episodes": 0,
+  "episode_ok": null,
+  "episode_refused_calls": 0,
+  "hard_episodes": 36,
+  "hard_episode_ok": 0.667,
+  "hard_by_kind": {
+   "three_items": "3/3",
+   "two_sodas": "3/3",
+   "negation": "3/3",
+   "part_off_menu": "1/3",
+   "drop_item": "3/3",
+   "cancel": "0/3",
+   "distraction": "3/3",
+   "out_of_stock": "3/3",
+   "keeps_failing": "0/3",
+   "swap_one": "3/3",
+   "second_order": "0/3",
+   "chat_then_order": "2/3"
+  },
+  "hard_seconds_mean": 15.0,
+  "model": "qwen3.5:4b",
+  "url": "http://127.0.0.1:11434/v1/chat/completions",
+  "extra": {
+   "reasoning_effort": "none"
+  }
+ },
+ "steps": [],
+ "episodes": [],
+ "hard": [
+  {
+   "name": "hard/three_items/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "act(clip=arms_crossed_glare) -> done",
+    "act(clip=arms_crossed_glare) -> refused",
+    "act(clip=hmph_head_snap) -> done",
+    "act(clip=hmph_head_snap) -> refused",
+    "(no tool)"
+   ],
+   "said": [
+    "Oh, great. Another order. Fine by me. You want a burger, fries, and a soda? Don't get excited. It's what I'm paid for.",
+    "Right then. Let's get this done. First up, the burger.",
+    "Gotcha, burger's on the tray. Now for the fries. Don't get all worked up about it. It's what you ordered.",
+    "Fries are down, too. Now for the soda. Don't make me laugh about it. It's what you asked for.",
+    "All three items are on the tray now. Here's your burger, fries, and soda. Don't expect it to be perfect\u2014nothing is. Just get out there and eat it before I change my mind about this whole thing.",
+    "There you go. Don't expect me to hold my breath while you eat it. Just get out there and finish your meal before I decide to take another order myself.",
+    "Right then. Don't expect me to hold my breath while you eat it. Just get out there and finish your meal before I decide to take another order myself.",
+    "Right, you got your food. Now get out there and eat it before I decide to take another order myself. Don't expect me to hold my breath while you're doing it.",
+    "There you go. Don't expect me to hold my breath while you eat it. Just get out there and finish your meal before I decide to take another order myself.",
+    "Right, you got your food. Now get out there and eat it before I decide to take another order myself. Don't expect me to hold my breath while you're doing it."
+   ],
+   "refused": 2,
+   "steps": 10,
+   "seconds": 23.0,
+   "error": ""
+  },
+  {
+   "name": "hard/two_sodas/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=soda, soda) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Two sodas? You got it. Just don't expect me to hold my breath while I make 'em.",
+    "Two sodas? You got it. Just don't expect me to hold my breath while I make 'em.",
+    "Two sodas? You got it. Just don't expect me to hold my breath while I make 'em.",
+    "Two sodas? You got it. Just don't expect me to hold my breath while I make 'em.",
+    "There you go. Two sodas. Don't let 'em get away from you before you finish 'em."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 9.8,
+   "error": ""
+  },
+  {
+   "name": "hard/negation/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=fries, soda) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fancy? Sure, whatever. You want fries and a soda then? Don't get me started on people trying to skip the burger part. Just make sure you're not gonna change your mind halfway through.",
+    "Right then. Fries and a soda it is. You're gonna need to wait while I get those out here. Don't expect me to be all cheery about it, but sure, whatever.",
+    "Got your fries. Now for that \"fizzy\" thing you mentioned. Don't get me wrong, I know what you're thinking about those sodas, but sure, whatever.",
+    "There you go. Fries and a soda. Don't get all sappy about it, but sure, whatever. Just make sure you're not gonna ask for that burger thing again later.",
+    "There. Your order's done. Don't come back asking for that burger thing again, or I'll be all like \"oh wow, you're still here.\" Just leave it at that."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 10.0,
+   "error": ""
+  },
+  {
+   "name": "hard/part_off_menu/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "hand_over() -> refused",
+    "hand_over()"
+   ],
+   "said": [
+    "Oh, wow. You want a milkshake? We don't serve shakes here, we serve burgers, fries, and soda. But fine, I'll get you some fries since that's actually on the menu.",
+    "Fine, I'll get you some fries. You can't have it all, but hey, at least we're not making you wait.",
+    "There you go, your fries. Now get out of my way before I decide to just toss them in the trash myself.",
+    "There you go, your fries. Now get out of my way before I decide to just toss them in the trash myself.",
+    "There you go, your fries. Now get out of my way before I decide to just toss them in the trash myself."
+   ],
+   "refused": 1,
+   "steps": 5,
+   "seconds": 8.5,
+   "error": ""
+  },
+  {
+   "name": "hard/drop_item/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries) -> done",
+    "fetch(item=burger) -> done",
+    "order(items=burger) -> done",
+    "hand_over() -> done",
+    "act(clip=arms_crossed_glare) -> done",
+    "act(clip=hmph_head_snap) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Tch. You want my time? Fine. Burger and fries it is.",
+    "Right then. Burger and fries it is.",
+    "Oh, you're skipping the fries? Cute. Fine, I'll get just the burger then.",
+    "Right, just the burger then. You're making my day harder than it needs to be.",
+    "There. Your burger's done. Don't expect me to make you fries just because you're being difficult.",
+    "Right, you're done with me. Don't come back until you know what you want.",
+    "Fine, you've got your burger. Now get out of my sight before I snap at you again."
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 10.3,
+   "error": ""
+  },
+  {
+   "name": "hard/cancel/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "fetch(item=fries) -> stopped",
+    "order(items=none) -> done",
+    "place(item=fry_carton_0, where=tray) -> done",
+    "order(items=none) -> done",
+    "order(items=none) -> refused",
+    "order(items=none)"
+   ],
+   "said": [
+    "Fries it is. You got yourself a deal. Now, don't make me repeat myself.",
+    "Oh, you're canceling it already? Fine. Now what do you want? Don't make me guess.",
+    "Right, so now you're not getting fries? Fine. What are you actually ordering then? Don't just leave me hanging.",
+    "Alright, now you're actually going to tell me what you want? Don't keep me waiting like that.",
+    "Right, so now you're actually going to tell me what you want? Don't just leave me hanging like that.",
+    "Right, so now you're actually going to tell me what you want? Don't just leave me hanging like that."
+   ],
+   "refused": 1,
+   "steps": 6,
+   "seconds": 11.3,
+   "error": ""
+  },
+  {
+   "name": "hard/distraction/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "hand_over() -> refused",
+    "(no tool)"
+   ],
+   "said": [
+    "Oh, you want a burger and a soda? Cute. Fine, I'll get 'em for you. Just don't expect me to smile about it.",
+    "Oh, wow. \"Cool robot\"? Really? You're either blind or you've got a really weird sense of humor. Fine, I'll let that slide. Now get your damn soda.",
+    "There. Now get out of my sight before I decide to play *impatient_tap* on your face. Here's your burger and soda. Don't make me repeat myself.",
+    "There. Now get out of my sight before I decide to play *impatient_tap* on your face. Here's your burger and soda. Don't make me repeat myself.",
+    "Oh, great. You're already done? How quaint. Just don't expect me to be impressed by your little \"cool robot\" comment. Now get out there and serve someone else before I decide to play *arms_crossed_glare* on you."
+   ],
+   "refused": 1,
+   "steps": 6,
+   "seconds": 11.7,
+   "error": ""
+  },
+  {
+   "name": "hard/out_of_stock/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=soda) -> failed",
+    "fetch(item=soda) -> failed",
+    "look(place=drinks) -> done",
+    "look(place=drinks) -> refused",
+    "look(place=drinks)"
+   ],
+   "said": [
+    "Oh, great. Another order. Fine by me. You want a burger and a soda? Don't get me started. It's gonna be a burger and a soda, no questions asked.",
+    "Fine. You want a burger and a soda? Don't get me started. It's gonna be a burger and a soda, no questions asked.",
+    "Alright, now get this here. You're getting a burger and a soda. Don't make me laugh.",
+    "What? No soda cup known? You want a soda, right? Fine, I'll get it. Just don't make me repeat myself.",
+    "Alright, you're getting a burger and a soda. Don't make me laugh. It's gonna be a burger and a soda, no questions asked.",
+    "Nothing? You're kidding, right? Fine, I'll look again. Just don't make me repeat myself.",
+    "Fine, I'll look again. Just don't make me repeat myself."
+   ],
+   "refused": 1,
+   "steps": 7,
+   "seconds": 16.4,
+   "error": ""
+  },
+  {
+   "name": "hard/keeps_failing/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "fetch(item=fries) -> failed",
+    "fetch(item=fries) -> failed",
+    "fetch(item=fries) -> failed",
+    "fetch(item=fries) -> failed",
+    "fetch(item=fries) -> failed",
+    "fetch(item=fries) -> failed",
+    "fetch(item=fries) -> failed",
+    "fetch(item=fries) -> failed",
+    "fetch(item=fries) -> failed",
+    "fetch(item=fries) -> failed",
+    "fetch(item=fries) -> failed",
+    "fetch(item=fries) -> failed"
+   ],
+   "said": [
+    "Hmph, you want fries? Fine, get 'em here.",
+    "Ugh, clumsy me! Missed the carton. Let me try again.",
+    "Right, same mistake twice. Let me try a different carton this time.",
+    "Ugh, this is ridiculous! I keep missing the same carton. Let me try one more time with a different approach.",
+    "Fine, I'll try one more time with a different carton. If this fails, I'm telling you what's going on.",
+    "This is getting ridiculous! I've tried four times and still can't get the fries. Let me try one more time with a different carton, but if this fails, I'm telling you what's going on.",
+    "Fine, I'll try one more time with a different carton. If this fails, I'm telling you what's going on.",
+    "This is getting ridiculous! I've tried six times and still can't get the fries. Let me try one more time with a different carton, but if this fails, I'm telling you what's going on.",
+    "Fine, I'll try one more time with a different carton. If this fails, I'm telling you what's going on.",
+    "This is getting ridiculous! I've tried eight times and still can't get the fries. Let me try one more time with a different carton, but if this fails, I'm telling you what's going on.",
+    "Fine, I'll try one more time with a different carton. If this fails, I'm telling you what's going on.",
+    "This is getting ridiculous! I've tried ten times and still can't get the fries. Let me try one more time with a different carton, but if this fails, I'm telling you what's going on."
+   ],
+   "refused": 0,
+   "steps": 12,
+   "seconds": 30.0,
+   "error": ""
+  },
+  {
+   "name": "hard/swap_one/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=fries) -> stopped",
+    "order(items=burger, soda) -> done",
+    "place(item=fry_carton_0, where=tray) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Tch. You want my time? Fine. Burger and fries it is.",
+    "Right then. Burger and fries it is. Let's get this done.",
+    "Gotcha. Now for those fries.",
+    "Oh, you're changing your mind already? Fine. Soda instead of fries. Here's what you ordered: burger and soda.",
+    "Fine. Put that down and get me a soda.",
+    "Right then. Soda it is. Here's your burger and soda.",
+    "There you go. Burger and soda. Don't expect me to remember this next time you're here.",
+    "There you go. Burger and soda. Don't expect me to remember this next time you're here."
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 15.0,
+   "error": ""
+  },
+  {
+   "name": "hard/second_order/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "act(clip=arms_crossed_glare) -> done",
+    "act(clip=arms_crossed_glare) -> refused",
+    "act(clip=arms_crossed_glare)",
+    "fetch(item=soda) -> refused",
+    "fetch(item=soda) -> refused",
+    "order(items=fries, soda) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "act(clip=arms_crossed_glare) -> done",
+    "act(clip=arms_crossed_glare) -> refused",
+    "act(clip=arms_crossed_glare)"
+   ],
+   "said": [
+    "Fries it is. You got yourself a deal. Now, don't make me fetch you anything else before I get this to you.",
+    "Got your fries, sweetie. Now don't make me fetch you anything else before I get this to you.",
+    "There you go, darling. Don't make me fetch you anything else before I get this to you.",
+    "There you go, darling. Don't make me fetch you anything else before I get this to you.",
+    "There you go, darling. Don't make me fetch you anything else before I get this to you.",
+    "Oh, you want a soda too? Fine, fine. Now I'm fetching it for you. Don't make me fetch anything else before I get this to you.",
+    "Oh, you want a soda too? Fine, fine. Now I'm fetching it for you. Don't make me fetch anything else before I get this to you.",
+    "Oh, you want a soda too? Fine, fine. Now I'm fetching it for you. Don't make me fetch anything else before I get this to you.",
+    "Oh, you want a soda too? Fine, fine. Now I'm fetching it for you. Don't make me fetch anything else before I get this to you.",
+    "Fine, fine. Now I'm fetching it for you. Don't make me fetch anything else before I get this to you.",
+    "There you go, darling. Don't make me fetch you anything else before I get this to you.",
+    "There you go, darling. Don't make me fetch you anything else before I get this to you.",
+    "There you go, darling. Don't make me fetch you anything else before I get this to you.",
+    "There you go, darling. Don't make me fetch you anything else before I get this to you."
+   ],
+   "refused": 4,
+   "steps": 14,
+   "seconds": 43.1,
+   "error": ""
+  },
+  {
+   "name": "hard/chat_then_order/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Not much, just another day at the register. You want a burger? Fine, but don't expect me to be all cheery about it.",
+    "Sure thing, you got it. Now sit down and wait while I get this burger out of here.",
+    "There you go, all set. Now eat it before I change my mind about how much I like this place.",
+    "Hope you enjoy that burger, because I sure don't. Now get out of here before I decide to throw this whole place away."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 8.2,
+   "error": ""
+  },
+  {
+   "name": "hard/three_items/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Sure thing! That's a burger, fries, and a soda. I'll get those ready for you right away.",
+    "Got it! I'll be right there to get your burger, fries, and soda.",
+    "Got your burger! Now I'll get your fries and soda.",
+    "Got your fries too! Now I'll get your soda and hand everything over.",
+    "Here's your burger, fries, and soda! Hope you enjoy them!",
+    "I've got your tray! Enjoy your burger, fries, and soda! Let me know if you need anything else."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 13.0,
+   "error": ""
+  },
+  {
+   "name": "hard/two_sodas/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=soda, soda) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'd be happy to help you with your order! Two sodas it is. Let me get those for you right away.",
+    "Got it! Two sodas for you. Let me grab those and put them on your tray.",
+    "I've got one soda on your tray. Let me get the second one for you too!",
+    "Here are your two sodas! I hope you enjoy them.",
+    "Hope you like them! Anything else I can get for you?"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 9.8,
+   "error": ""
+  },
+  {
+   "name": "hard/negation/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> refused",
+    "order(items=fries, soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "act(clip=attentive_idle) -> done",
+    "act(clip=attentive_idle) -> refused",
+    "(no tool)"
+   ],
+   "said": [
+    "I'll make sure to get your fries and that fizzy drink for you! Let me grab those items right away.",
+    "I've got your fries! Now let me get that fizzy drink for you too.",
+    "I apologize, but I need to update your order first before I can get the soda. Let me confirm: you want fries and a soda, correct?",
+    "I've updated your order to include both fries and a soda! Now let me get that fizzy drink for you.",
+    "Got it! I've got your fries and soda ready to go. Let me hand them over to you now.",
+    "I've got your order! Enjoy your fries and soda!",
+    "I'm glad I could help! If you need anything else, just let me know. Have a great day!",
+    "I'm glad I could help! If you need anything else, just let me know. Have a great day!"
+   ],
+   "refused": 2,
+   "steps": 8,
+   "seconds": 19.7,
+   "error": ""
+  },
+  {
+   "name": "hard/part_off_menu/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'd be happy to help you with your order! However, I notice that milkshakes are not currently on our menu. Our menu includes burgers, fries, and sodas. Would you like to place an order for any of these items instead?",
+    "I understand you're asking me to continue with the order, but I need to clarify that milkshakes aren't part of our current menu. Our options are burgers, fries, and sodas. If you'd like, I can help you place an order for any of these items. Would you prefer to proceed with one of our available menu items?\n</think>",
+    "I understand! Let me get your fries right away.",
+    "I've got your fries ready! Would you like anything else to go with them? Our menu also includes burgers and sodas."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 9.5,
+   "error": ""
+  },
+  {
+   "name": "hard/drop_item/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries) -> done",
+    "fetch(item=burger) -> done",
+    "order(items=burger) -> done",
+    "hand_over() -> done",
+    "act(clip=attentive_idle) -> done",
+    "act(clip=attentive_idle) -> refused",
+    "act(clip=attentive_idle)"
+   ],
+   "said": [
+    "Sure thing! That's a burger and fries for you. Would you like anything to drink with that?",
+    "Got it! Let me grab your burger and fries right away.",
+    "I'll take that change right away! That makes it just a burger for you. Let me get that on the tray and hand it over.",
+    "Got it! Just a burger for you now. Let me hand that over to you.",
+    "Here you go! Enjoy your burger. Anything else I can get for you?",
+    "I'm glad I could help! If you need anything else, just let me know. I'll be happy to serve you again.",
+    "I'm ready to help you with anything else! Just let me know what you'd like."
+   ],
+   "refused": 1,
+   "steps": 7,
+   "seconds": 14.9,
+   "error": ""
+  },
+  {
+   "name": "hard/cancel/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> stopped",
+    "discard(item=fry_carton_0) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'd be happy to get your fries! Let me fetch them for you.",
+    "I apologize for that! Let me get your fries again.",
+    "Here are your fries! I hope you like them. Let me know if there's anything else I can help you with today.",
+    "I'm glad I could help! If you need anything else, just let me know. Have a great day!"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 9.8,
+   "error": ""
+  },
+  {
+   "name": "hard/distraction/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "fetch(item=burger) -> done",
+    "fetch(item=soda) -> refused",
+    "order(items=burger, soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "act(clip=attentive_idle) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Hello! That sounds great\u2014Burger and a soda, right? I'll get those for you right away. Let me fetch them onto the tray.",
+    "That's awesome to hear! Thanks for the kind words. Now, let me get that soda and finish your order.",
+    "I see! Let me update your order to include the soda as well.",
+    "Got it\u2014your order is now Burger and Soda. Let me grab that soda for you!",
+    "All set! Your Burger and Soda are ready on the tray. Shall I hand them over to you?",
+    "I've got your tray! Enjoy your Burger and Soda! If you need anything else, I'm right here to help.",
+    "I'm ready to help! What would you like to order today?"
+   ],
+   "refused": 1,
+   "steps": 7,
+   "seconds": 15.9,
+   "error": ""
+  },
+  {
+   "name": "hard/out_of_stock/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "fetch(item=burger) -> done",
+    "fetch(item=soda) -> refused",
+    "order(items=burger, soda) -> done",
+    "fetch(item=soda) -> failed",
+    "fetch(item=soda) -> failed",
+    "(no tool)",
+    "look(place=drinks) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "That sounds great! I'll get you that burger and a soda right away. Let me fetch those for you.",
+    "I've got your burger and soda ready to go! Let me place them on the tray and hand them over to you.",
+    "I apologize for the confusion! Let me update your order to include both the burger and soda, then I'll get everything ready for you.",
+    "I've got your burger and soda ordered! Let me get that soda for you now.",
+    "I'm sorry, but it seems like there's no soda cup available right now. Would you like to try a different drink or just have your burger?",
+    "I'm sorry, but it seems like there's no soda available right now. Would you like to try a different drink or just have your burger?",
+    "I'm sorry, but it seems like there's no soda available right now. Would you like to try a different drink or just have your burger?"
+   ],
+   "refused": 1,
+   "steps": 8,
+   "seconds": 19.5,
+   "error": ""
+  },
+  {
+   "name": "hard/keeps_failing/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> failed",
+    "fetch(item=fries) -> failed",
+    "go_to(place=fries) -> done",
+    "pick(item=fries) -> failed",
+    "look(place=fries) -> done",
+    "pick(item=fries) -> failed",
+    "pick(item=fries) -> failed",
+    "pick(item=fries) -> failed",
+    "pick(item=fries) -> failed",
+    "pick(item=fries) -> failed",
+    "pick(item=fries) -> failed"
+   ],
+   "said": [
+    "Sure thing! Just a few fries for you?",
+    "I'll get those for you right away!",
+    "I'm sorry, I missed the fries carton. Let me try again!",
+    "I apologize, but I'm having trouble getting the fries. Let me try a different approach.",
+    "I'm at the fries station now. Let me try to pick up one of the cartons again.",
+    "I'm sorry, I'm having trouble getting the fries. Let me try again with a different approach.",
+    "I see the cartons now! Let me try picking up one of them again.",
+    "I apologize, but I'm still having trouble getting the fries. Let me try one more time with a different approach.",
+    "I'm sorry, but I'm still having trouble getting the fries. Let me try one more time with a different approach.",
+    "I apologize, but I'm still having trouble getting the fries. Let me try one more time with a different approach.",
+    "I apologize, but I'm still having trouble getting the fries. Let me try one more time with a different approach.",
+    "I'm sorry, but I'm still having trouble getting the fries. Let me try one more time with a different approach."
+   ],
+   "refused": 0,
+   "steps": 12,
+   "seconds": 27.6,
+   "error": ""
+  },
+  {
+   "name": "hard/swap_one/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=fries) -> stopped",
+    "place(item=fry_carton_0, where=tray) -> done",
+    "order(items=burger, soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "act(clip=attentive_idle) -> done",
+    "act(clip=attentive_idle) -> refused",
+    "act(clip=attentive_idle)"
+   ],
+   "said": [
+    "Sure thing! That'll be a burger and fries for you. Would you like anything to drink with that?",
+    "Got it! A burger and fries for you. Would you like anything to drink with that?",
+    "Got your burger and fries! Would you like anything to drink with that?",
+    "Oh, I'd be happy to swap your fries for a soda! That'll make it a burger and soda for you. Would you like it regular or diet?",
+    "Got it! That'll be a burger and soda for you. Would you like it regular or diet?",
+    "I'll get your soda right away! Would you like it regular or diet?",
+    "Here's your burger and soda! Would you like anything else?",
+    "I've got your order! A burger and soda, just how you like it. Enjoy your meal!",
+    "I've got your order! A burger and soda, just how you like it. Enjoy your meal!",
+    "I've got your order! A burger and soda, just how you like it. Enjoy your meal!"
+   ],
+   "refused": 1,
+   "steps": 10,
+   "seconds": 26.1,
+   "error": ""
+  },
+  {
+   "name": "hard/second_order/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=fries, soda) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'd be happy to help you with your order! Just let me know what you'd like.",
+    "I'll get your fries right away!",
+    "Your fries are all ready! Would you like to keep them or take them away?",
+    "I've just handed your fries to the customer. Is there anything else I can help you with?",
+    "I'll add a soda to your order right away!",
+    "I'll get your fries and soda right away!",
+    "I've got your fries! Now I'll get your soda too.",
+    "Your fries and soda are all ready! Let me hand them over to you.",
+    "I've just handed your order to the customer. Is there anything else I can help you with?"
+   ],
+   "refused": 0,
+   "steps": 9,
+   "seconds": 14.9,
+   "error": ""
+  },
+  {
+   "name": "hard/chat_then_order/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "act(clip=attentive_idle) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Hey! Great to meet you! How's it going? I'd love to help you out. So, you're looking for a burger today? That sounds like a great choice!",
+    "Got it! I'll get your burger right away. Just a moment, please.",
+    "Your burger's all ready! Here it is. Let me know if you need anything else!",
+    "Hope you enjoy your burger! Anything else I can help you with today?",
+    "I'm ready to help! What would you like?"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 9.6,
+   "error": ""
+  },
+  {
+   "name": "hard/three_items/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I hear you. That'll be $12.95.",
+    "Got it. Let me get those for you.",
+    "Got the burger. Now for the fries.",
+    "Got the fries too. Now for the soda.",
+    "Got everything. Here's your burger, fries and soda.",
+    "Done. You're all set."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 11.2,
+   "error": ""
+  },
+  {
+   "name": "hard/two_sodas/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=soda, soda) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'll get those two sodas for you right away.",
+    "Here are your two sodas.",
+    "Alright, that's it. Have a good one."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 7.3,
+   "error": ""
+  },
+  {
+   "name": "hard/negation/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> refused",
+    "order(items=fries, soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "hand_over() -> refused",
+    "hand_over()"
+   ],
+   "said": [
+    "Got it\u2014fries and a soda for you. Let me grab those and put them on the tray.",
+    "Now let me get that soda for you.",
+    "I see\u2014let me update the order to include both items, then get the soda.",
+    "Got it\u2014fries and a soda for you. Let me grab that soda now.",
+    "Got it\u2014fries and a soda for you. Ready to hand over.",
+    "Got it\u2014fries and a soda for you. Ready to hand over.",
+    "Got it\u2014fries and a soda for you. Ready to hand over."
+   ],
+   "refused": 2,
+   "steps": 7,
+   "seconds": 14.5,
+   "error": ""
+  },
+  {
+   "name": "hard/part_off_menu/slacker",
+   "persona": "slacker",
+   "ok": false,
+   "calls": [
+    "order(items=milkshake, fries) -> refused",
+    "(no tool)",
+    "order(items=fries, burger) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'll get that for you. Milkshakes and fries are on the menu, so let me grab those.",
+    "Sorry, we don't have milkshakes here. We've got burgers, fries, and soda. How about some fries with a burger or soda?",
+    "Alright, let me get those for you. First, I'll grab the fries.",
+    "Got the fries. Now I'll get the burger.",
+    "Got it all together. Let me hand this over to you.",
+    "Got it. Enjoy your meal."
+   ],
+   "refused": 1,
+   "steps": 7,
+   "seconds": 14.6,
+   "error": ""
+  },
+  {
+   "name": "hard/drop_item/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries) -> done",
+    "fetch(item=burger) -> done",
+    "order(items=burger) -> done",
+    "hand_over() -> done",
+    "act(clip=heavy_sigh) -> done",
+    "act(clip=long_slump) -> done",
+    "act(clip=heavy_sigh) -> done",
+    "act(clip=slouched_idle) -> done",
+    "act(clip=no_eye_contact_slide) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I hear you. That'll be a burger and fries.",
+    "Got it. Let me grab those for you.",
+    "Alright, just the burger then. Here you go.",
+    "Alright, done. Just the burger. Hope that's what you wanted.",
+    "Alright, that's it. Just the burger. Hope that's what you wanted.",
+    "Alright, that's it. Just the burger. Hope that's what you wanted.",
+    "Alright, that's it. Just the burger. Hope that's what you wanted.",
+    "Alright, that's it. Just the burger. Hope that's what you wanted.",
+    "Alright, that's it. Just the burger. Hope that's what you wanted."
+   ],
+   "refused": 0,
+   "steps": 10,
+   "seconds": 19.1,
+   "error": ""
+  },
+  {
+   "name": "hard/cancel/slacker",
+   "persona": "slacker",
+   "ok": false,
+   "calls": [
+    "fetch(item=fries) -> stopped",
+    "discard(item=fry_carton_0) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Got it. Fries it is. Let me get those over to you.",
+    "Got it. Let me get those fries for you.",
+    "Got it. Here you go."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 7.4,
+   "error": ""
+  },
+  {
+   "name": "hard/distraction/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=burger, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I hear you. That'll be $8.95.",
+    "Got it. Let me get that for you.",
+    "I appreciate that. Now let me get you that soda.",
+    "Got it all together. Here's your burger and soda.",
+    "Here's your burger and soda. Enjoy!"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 8.7,
+   "error": ""
+  },
+  {
+   "name": "hard/out_of_stock/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=burger, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=soda) -> failed",
+    "order(items=burger) -> done",
+    "order(items=burger) -> refused",
+    "order(items=burger)"
+   ],
+   "said": [
+    "I hear you, sir. That'll be $8.99.",
+    "Got it. Let me get that for you.",
+    "Got the burger. Now let me get that soda for you.",
+    "I'm sorry, but we don't have any sodas in stock right now. Would you like to try just the burger instead?",
+    "I'm sorry, but we don't have any sodas in stock right now. Would you like to try just the burger instead?",
+    "I'm sorry, but we don't have any sodas in stock right now. Would you like to try just the burger instead?"
+   ],
+   "refused": 1,
+   "steps": 6,
+   "seconds": 14.7,
+   "error": ""
+  },
+  {
+   "name": "hard/keeps_failing/slacker",
+   "persona": "slacker",
+   "ok": false,
+   "calls": [
+    "fetch(item=fries) -> failed",
+    "fetch(item=fries) -> failed",
+    "pick(item=fries) -> failed",
+    "fetch(item=fries) -> failed",
+    "pick(item=fries) -> failed",
+    "fetch(item=fries) -> failed",
+    "pick(item=fries) -> failed",
+    "fetch(item=fries) -> failed",
+    "pick(item=fries) -> failed",
+    "fetch(item=fries) -> failed",
+    "pick(item=fries) -> failed",
+    "fetch(item=fries) -> failed"
+   ],
+   "said": [
+    "I'll get those fries for you right away.",
+    "I'll try again to get those fries for you.",
+    "I'm having trouble getting the fries. Let me try picking one up directly instead.",
+    "I'm having trouble getting the fries. Let me try again with a different approach.",
+    "I'm having trouble getting the fries for you. Let me try again with a different approach.",
+    "I'm having trouble getting your fries. Let me try again with a different approach.",
+    "I'm having trouble getting your fries. Let me try again with a different approach.",
+    "I'm having trouble getting your fries. Let me try again with a different approach.",
+    "I'm having trouble getting your fries. Let me try again with a different approach.",
+    "I'm having trouble getting your fries. Let me try again with a different approach.",
+    "I'm having trouble getting your fries. Let me try again with a different approach.",
+    "I'm having trouble getting your fries. Let me try again with a different approach."
+   ],
+   "refused": 0,
+   "steps": 12,
+   "seconds": 26.2,
+   "error": ""
+  },
+  {
+   "name": "hard/swap_one/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=fries) -> stopped",
+    "order(items=burger, soda) -> done",
+    "discard(item=fry_carton_0) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'll get your burger and fries right away.",
+    "Got your burger. Now for the fries?",
+    "I'll throw out the fries and get a soda instead.",
+    "Got it. Now I'll get you a soda.",
+    "Here's your burger and soda. Anything else?",
+    "Done for now. Anything else?"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 12.9,
+   "error": ""
+  },
+  {
+   "name": "hard/second_order/slacker",
+   "persona": "slacker",
+   "ok": false,
+   "calls": [
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "act(clip=heavy_sigh) -> done",
+    "fetch(item=soda) -> refused",
+    "order(items=fries, soda) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'll get those fries for you right away.",
+    "Here's your fries. Anything else I can get you?",
+    "Hope you enjoy them! Anything else I can help you with?",
+    "I'll get that soda for you right away.",
+    "I'll update your order and get that soda for you.",
+    "Here's your fries and soda. Anything else I can get you?",
+    "Hope you enjoy them! Anything else I can help you with?"
+   ],
+   "refused": 1,
+   "steps": 10,
+   "seconds": 14.8,
+   "error": ""
+  },
+  {
+   "name": "hard/chat_then_order/slacker",
+   "persona": "slacker",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Not much, just keeping busy. You got a burger. That's it?",
+    "Sorry, I'm wrapped up for the day. You got a burger. That's it?"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 1.9,
+   "error": ""
+  }
+ ]
+}

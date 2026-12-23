@@ -1,0 +1,63 @@
+/* The Session page's stepper (pages/setup/Setup.tsx, plan M5). Loads with the Session tab into the same page as the
+   other sheets: every class it defines on its own is ss-* (tests/test_console_css.py). Grey first; colour only for what
+   is wrong (ISA-101): a step or row turns amber / red only when it needs something. */
+.ss-col{flex:1 1 0;min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:0 4px 12px 0}
+.ss-col.with-sheet{flex:0 1 560px}
+.ss-top{display:flex;align-items:center;gap:12px;padding:8px 4px 6px;position:sticky;top:0;z-index:2;background:var(--bg)}
+.ss-top .ss-go{margin-left:auto;flex:none;font-weight:600}  /* the page's one action, always on screen (r3) */
+.ss-top h2{font-size:15px;font-weight:600}
+.ss-step{border:1px solid var(--line);border-radius:6px;background:var(--card)}
+.ss-step>header{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);min-width:0}
+.ss-step h3{font-size:13px;font-weight:600;white-space:nowrap}
+.ss-n{flex:0 0 22px;height:22px;border-radius:11px;display:grid;place-items:center;font:600 12px var(--mono);background:var(--sub);border:1px solid var(--line)}
+.ss-step.l-ok .ss-n{background:var(--ink);color:var(--onInk);border-color:var(--ink)}
+.ss-step.l-bad .ss-n{background:var(--red);color:#fff;border-color:var(--red)}
+.ss-step.l-warn .ss-n{background:var(--amberBg);border-color:var(--amberLine);color:var(--amberInk)}
+.ss-sum{flex:1 1 auto;min-width:0;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ss-step.l-bad .ss-sum{color:var(--redInk)}
+.ss-rows{display:flex;flex-direction:column}
+.ss-row{display:grid;grid-template-columns:14px 150px 1fr auto;gap:2px 10px;align-items:center;padding:5px 12px;border-bottom:1px solid var(--line);min-width:0}
+.ss-row:last-child{border-bottom:0}
+.ss-row b{font-weight:500;font-size:12px}
+.ss-val{font:12px var(--mono);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ss-row em{grid-column:3 / 5;font-style:normal;font-size:12px;color:var(--mute)}
+.ss-row.l-bad{background:var(--redBg)}.ss-row.l-warn{background:var(--amberBg)}
+.ss-fix{height:24px;padding:0 10px;font-size:12px;white-space:nowrap}
+.ss-all{height:24px;padding:0 10px;font-size:12px;white-space:nowrap;flex:0 0 auto}
+.ss-foot{padding:8px 12px;display:flex;flex-direction:column;gap:6px;font-size:12px}
+.ss-say{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ss-say.bad{color:var(--redInk)}
+.ss-att{color:var(--mute)}.ss-att summary{cursor:pointer}
+.ss-sheet{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column;border-left:1px solid var(--line);padding-left:8px}
+.ss-sheethead{display:flex;align-items:center;gap:12px;padding:8px 4px}
+.ss-sheethead .hint{flex:1}
+.ss-fix.holding::after{content:"";position:absolute;inset:0;background:rgba(255,255,255,.35);transform-origin:left;animation:fill 1s linear forwards}
+.ss-ok>summary{padding:5px 12px;font-size:12px;color:var(--mute);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ss-ok>summary .dot{margin-right:6px}
+.ss-val .seg{display:inline-flex}
+.ss-top .hint.bad{color:var(--redInk)}
+/* the Skills drawer (SkillSets.tsx, M6b): cards by state, the inline preview, Add / Remove under it */
+.ss-skills{display:flex;flex-direction:column;min-height:0}
+.ss-pad{padding:12px}
+.ss-sk-head{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.ss-sk-head .hint{flex:1}
+.ss-sk-tools{display:flex;align-items:center;gap:8px;padding:8px 12px}
+.ss-search{height:26px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);font-size:12px;width:160px}
+.ss-sk-body{flex:1 1 0;min-height:0;display:flex;gap:8px;padding:0 12px 12px}
+.ss-cards{flex:1 1 0;min-width:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;align-content:start}
+.ss-card{display:grid;grid-template-columns:1fr auto;gap:2px 6px;text-align:left;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);min-width:0}
+.ss-card b{font-weight:600;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ss-card small{font:11px var(--mono);color:var(--faint)}
+.ss-card.on{outline:2px solid var(--ink);outline-offset:-1px}
+.ss-state{grid-column:1 / 3;font-size:11px;color:var(--mute)}
+.ss-card.s-in{border-color:var(--ink)}.ss-card.s-in .ss-state{color:var(--ink);font-weight:500}
+.ss-card.s-not_in_scenario,.ss-card.s-removed_by_persona{opacity:.75}
+.ss-card.s-unavailable{border-style:dashed;opacity:.85}  /* not runnable in this context: normal, so grey (ISA-101), with its why */
+.ss-why{grid-column:1 / 3;font-size:10px;line-height:1.25;color:var(--faint);white-space:normal}
+.ss-unw{grid-column:1 / 3;font:10px var(--mono);color:var(--amberInk)}
+.ss-pick{flex:0 0 46%;min-width:0;display:flex;flex-direction:column;gap:6px}
+.ss-prev{display:flex;flex-direction:column;flex:1 1 0;min-height:180px;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.ss-prev-view{position:relative;flex:1 1 0;min-height:160px;background:#0b0d10;overflow:hidden}
+.ss-prev-bar{display:flex;align-items:center;gap:8px;padding:4px 8px;font-size:11px}
+.ss-pick-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px}
+.ss-prev-view .wmsg{position:absolute;inset:auto auto 8px 8px;transform:none;font-size:11px;color:#a1a1aa;pointer-events:none}

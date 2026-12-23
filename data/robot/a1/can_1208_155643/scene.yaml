@@ -1,0 +1,685 @@
+# eyes_scene.py 20261208_155643: 'the red can' -> obj_8. Robot frame, metres.
+table:
+  near_x: 0.5545352576060706
+  height: 0.7646508597034704
+  depth: 0.7000000000000001
+  length: 2.2895680068563817
+  y: 0.5796917501640164
+  near_edge_seen: true
+bin:
+  x: 1.0132418987254175
+  y: -0.059898767220391405
+  size:
+  - 0.3640806017178261
+  - 0.2679408800692423
+  - 0.11125893306934542
+  z: 0.763776123477018
+  yaw: 1.5257082594574545
+  bottom:
+  - 0.34928687863854063
+  - 0.2531471569899569
+  wall: 0.008
+  fit:
+    how: smallest inset of the walls seen (+y, -y)
+    walls:
+      +x:
+        face: inner
+        steps: 1
+        points: 32
+        used: false
+      -x:
+        face: inner
+        steps: 1
+        points: 109
+        used: false
+      +y:
+        face: outer
+        steps: 7
+        points: 555
+        slope: 0.348
+        inset: 0.0384
+        rms: 0.002
+        used: true
+      -y:
+        face: inner
+        steps: 8
+        points: 1299
+        slope: 0.1081
+        inset: 0.0074
+        rms: 0.0004
+        used: true
+    box_was:
+    - 1.015
+    - -0.0607
+    - 0.2801
+    - 0.378
+    - 0.1113
+    - 0.0
+items:
+- name: obj_5
+  kind: thing
+  shape: box
+  dims:
+  - 0.07451686148684422
+  - 0.0737922572340764
+  - 0.07312301972336033
+  x: 0.7873068851432068
+  y: 0.058357052028070906
+  yaw: 0.5061454830783556
+  mass: 0.1206
+  friction: 0.6
+  rgba:
+  - 0.5019607843137255
+  - 0.5607843137254902
+  - 0.5843137254901961
+  - 1.0
+  mass_std: 0.1448
+  friction_std: 0.25
+  pose_std:
+  - 0.0161
+  - 0.08
+  physics_source: default
+  physics_note: 'default: density x fitted volume'
+- name: obj_8
+  kind: thing
+  shape: cylinder
+  dims:
+  - 0.03154391150399344
+  - 0.12006035202038964
+  x: 0.6872140456695113
+  y: -0.15677253688356121
+  yaw: 0.0
+  mass: 0.2
+  friction: 0.4
+  rgba:
+  - 0.3333333333333333
+  - 0.24705882352941178
+  - 0.25882352941176473
+  - 1.0
+  mass_std: 0.0925
+  friction_std: 0.08
+  pose_std:
+  - 0.0179
+  - 0.0
+  physics_source: catalogue
+  physics_note: can via 'the red can'
+- name: obj_9
+  kind: thing
+  shape: cylinder
+  dims:
+  - 0.028051486561270097
+  - 0.07345718154401798
+  x: 0.6532448436867949
+  y: 0.07228150301881567
+  yaw: 0.0
+  mass: 0.0545
+  friction: 0.6
+  rgba:
+  - 0.3803921568627451
+  - 0.47843137254901963
+  - 0.5176470588235295
+  - 1.0
+  mass_std: 0.0654
+  friction_std: 0.25
+  pose_std:
+  - 0.0136
+  - 0.0
+  physics_source: default
+  physics_note: 'default: density x fitted volume'
+- name: obj_11
+  kind: thing
+  shape: box
+  dims:
+  - 0.06655725246397548
+  - 0.03929889465957795
+  - 0.025374303337291626
+  x: 0.7570881026028219
+  y: 0.6938231122090992
+  yaw: 0.6806784082777884
+  mass: 0.02
+  friction: 0.6
+  rgba:
+  - 0.19607843137254902
+  - 0.25098039215686274
+  - 0.3058823529411765
+  - 1.0
+  mass_std: 0.024
+  friction_std: 0.25
+  pose_std:
+  - 0.0158
+  - 0.08
+  physics_source: default
+  physics_note: 'default: density x fitted volume'
+- name: obj_21
+  kind: thing
+  shape: box
+  dims:
+  - 0.04015119871656414
+  - 0.03185718411558158
+  - 0.01
+  x: 0.6731883475955621
+  y: 0.7017400745034631
+  yaw: 1.5463089990075067
+  mass: 0.02
+  friction: 0.6
+  rgba:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+  mass_std: 0.024
+  friction_std: 0.25
+  pose_std:
+  - 0.028
+  - 0.3
+  physics_source: default
+  physics_note: 'default: density x fitted volume'
+- name: obj_22
+  kind: thing
+  shape: box
+  dims:
+  - 0.04106757507231096
+  - 0.028921773074092494
+  - 0.01
+  x: 0.6855922294708076
+  y: 0.6414968827292856
+  yaw: 1.1469463267908298
+  mass: 0.02
+  friction: 0.6
+  rgba:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+  mass_std: 0.024
+  friction_std: 0.25
+  pose_std:
+  - 0.028
+  - 0.3
+  physics_source: default
+  physics_note: 'default: density x fitted volume'
+- name: obj_23
+  kind: thing
+  shape: box
+  dims:
+  - 0.043955523593075196
+  - 0.030542864838342676
+  - 0.01
+  x: 0.6955818079143214
+  y: 0.7444585765353136
+  yaw: 1.2612725737193458
+  mass: 0.02
+  friction: 0.6
+  rgba:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+  mass_std: 0.024
+  friction_std: 0.25
+  pose_std:
+  - 0.043
+  - 0.3
+  physics_source: default
+  physics_note: 'default: density x fitted volume'
+obstacles:
+- name: seen_0
+  x: 0.63
+  y: -0.903
+  z: 0.0927
+  size:
+  - 0.168
+  - 0.042
+  - 0.168
+- name: seen_1
+  x: 0.735
+  y: -0.903
+  z: 0.0717
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_2
+  x: 0.693
+  y: -0.945
+  z: 0.1137
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_3
+  x: 0.609
+  y: -0.903
+  z: 0.3447
+  size:
+  - 0.126
+  - 0.042
+  - 0.336
+- name: seen_4
+  x: 0.525
+  y: -0.903
+  z: 0.3447
+  size:
+  - 0.042
+  - 0.042
+  - 0.252
+- name: seen_5
+  x: 0.861
+  y: -0.945
+  z: 0.4917
+  size:
+  - 0.126
+  - 0.042
+  - 0.21
+- name: seen_6
+  x: 0.483
+  y: -0.903
+  z: 0.4077
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_7
+  x: 0.777
+  y: -0.903
+  z: 0.5337
+  size:
+  - 0.21
+  - 0.042
+  - 0.294
+- name: seen_8
+  x: 0.903
+  y: -0.903
+  z: 0.6387
+  size:
+  - 0.042
+  - 0.042
+  - 0.42
+- name: seen_9
+  x: 0.966
+  y: -0.861
+  z: 0.4917
+  size:
+  - 0.084
+  - 0.042
+  - 0.042
+- name: seen_10
+  x: 0.63
+  y: -0.903
+  z: 0.5337
+  size:
+  - 0.084
+  - 0.042
+  - 0.042
+- name: seen_11
+  x: 0.945
+  y: -0.84
+  z: 0.7647
+  size:
+  - 0.042
+  - 0.084
+  - 0.504
+- name: seen_12
+  x: 0.987
+  y: -0.819
+  z: 0.6177
+  size:
+  - 0.042
+  - 0.042
+  - 0.21
+- name: seen_13
+  x: 0.651
+  y: -0.903
+  z: 0.5757
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_14
+  x: 0.987
+  y: -0.777
+  z: 0.7647
+  size:
+  - 0.042
+  - 0.042
+  - 0.42
+- name: seen_15
+  x: 0.693
+  y: -0.945
+  z: 0.6177
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_16
+  x: 0.882
+  y: -0.945
+  z: 0.6177
+  size:
+  - 0.084
+  - 0.042
+  - 0.042
+- name: seen_17
+  x: 0.945
+  y: -0.777
+  z: 0.8697
+  size:
+  - 0.042
+  - 0.042
+  - 0.546
+- name: seen_18
+  x: 0.987
+  y: -0.735
+  z: 0.8907
+  size:
+  - 0.042
+  - 0.042
+  - 0.588
+- name: seen_19
+  x: 0.903
+  y: -0.945
+  z: 0.6597
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_20
+  x: 1.029
+  y: -0.693
+  z: 0.9537
+  size:
+  - 0.126
+  - 0.042
+  - 0.63
+- name: seen_21
+  x: 0.798
+  y: -0.903
+  z: 0.7017
+  size:
+  - 0.168
+  - 0.042
+  - 0.042
+- name: seen_22
+  x: 0.84
+  y: -0.903
+  z: 0.7437
+  size:
+  - 0.084
+  - 0.042
+  - 0.042
+- name: seen_23
+  x: 1.092
+  y: -0.609
+  z: 0.7437
+  size:
+  - 0.168
+  - 0.042
+  - 0.042
+- name: seen_24
+  x: 0.525
+  y: -0.504
+  z: 0.7437
+  size:
+  - 0.042
+  - 0.168
+  - 0.042
+- name: seen_25
+  x: 0.861
+  y: -0.903
+  z: 0.7857
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_26
+  x: 1.176
+  y: 0.483
+  z: 0.8697
+  size:
+  - 0.084
+  - 0.042
+  - 0.21
+- name: seen_27
+  x: 0.756
+  y: 0.567
+  z: 0.7857
+  size:
+  - 0.084
+  - 0.126
+  - 0.042
+- name: seen_28
+  x: 1.155
+  y: 0.525
+  z: 0.8697
+  size:
+  - 0.042
+  - 0.042
+  - 0.21
+- name: seen_29
+  x: 0.672
+  y: 0.567
+  z: 0.7857
+  size:
+  - 0.084
+  - 0.042
+  - 0.042
+- name: seen_30
+  x: 0.84
+  y: 0.567
+  z: 0.7857
+  size:
+  - 0.084
+  - 0.042
+  - 0.042
+- name: seen_31
+  x: 0.651
+  y: 0.609
+  z: 0.7857
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_32
+  x: 0.819
+  y: 0.609
+  z: 0.7857
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_33
+  x: 1.134
+  y: 0.609
+  z: 0.7857
+  size:
+  - 0.084
+  - 0.042
+  - 0.042
+- name: seen_34
+  x: 1.113
+  y: 0.651
+  z: 0.7857
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_35
+  x: 0.903
+  y: -0.945
+  z: 0.8277
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_36
+  x: 0.945
+  y: -0.903
+  z: 0.8277
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_37
+  x: 1.113
+  y: 0.546
+  z: 0.8487
+  size:
+  - 0.042
+  - 0.084
+  - 0.084
+- name: seen_38
+  x: 1.155
+  y: 0.609
+  z: 0.8487
+  size:
+  - 0.042
+  - 0.042
+  - 0.084
+- name: seen_39
+  x: 0.945
+  y: -0.735
+  z: 1.0167
+  size:
+  - 0.042
+  - 0.042
+  - 0.336
+- name: seen_40
+  x: 1.155
+  y: 0.567
+  z: 0.9117
+  size:
+  - 0.042
+  - 0.042
+  - 0.126
+- name: seen_41
+  x: 1.155
+  y: 0.42
+  z: 0.9327
+  size:
+  - 0.042
+  - 0.084
+  - 0.084
+- name: seen_42
+  x: 1.197
+  y: 0.357
+  z: 0.9747
+  size:
+  - 0.042
+  - 0.042
+  - 0.084
+- name: seen_43
+  x: 1.197
+  y: 0.441
+  z: 0.9537
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_44
+  x: 1.197
+  y: 0.525
+  z: 0.9747
+  size:
+  - 0.042
+  - 0.042
+  - 0.084
+- name: seen_45
+  x: 1.239
+  y: 0.357
+  z: 0.9957
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_46
+  x: 1.197
+  y: 0.399
+  z: 0.9957
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_47
+  x: 1.197
+  y: 0.483
+  z: 0.9957
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_48
+  x: 0.945
+  y: -0.819
+  z: 1.0377
+  size:
+  - 0.042
+  - 0.042
+  - 0.042
+- name: seen_49
+  x: 1.05
+  y: -0.693
+  z: 1.2897
+  size:
+  - 0.084
+  - 0.042
+  - 0.042
+obstacle_note:
+  reach_m: 1.3
+  points_unexplained: 30680
+  points_robot_residual: 0
+  seen_boxes: 50
+  seen_res_m: 0.042
+  looks: 1
+  assumed_free: space behind what the camera saw (shadows of walls, items, the robot's
+    arms) and depth holes
+  table_clipped: far, right
+views:
+- T:
+  - - -0.032088
+    - -0.700781
+    - 0.712654
+    - 0.288862
+  - - -0.99938
+    - 0.012173
+    - -0.033027
+    - 0.028479
+  - - 0.01447
+    - -0.713273
+    - -0.700737
+    - 1.488378
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  intrinsics:
+  - 305.5
+  - 305.44
+  - 319.6
+  - 200.6
+  size:
+  - 640
+  - 400
+  joints:
+    idx01_body_joint1: -0.69124
+    idx02_body_joint2: 1.56269
+    idx03_body_joint3: -0.86551
+    idx04_body_joint4: 0.0
+    idx05_body_joint5: 0.0
+    idx11_head_joint1: 0.0
+    idx12_head_joint2: 0.0
+    idx13_head_joint3: 0.35027
+    idx21_arm_l_joint1: 1.29213
+    idx22_arm_l_joint2: -1.59808
+    idx23_arm_l_joint3: -1.56684
+    idx24_arm_l_joint4: -1.56718
+    idx25_arm_l_joint5: -0.00656
+    idx26_arm_l_joint6: 0.00183
+    idx27_arm_l_joint7: -0.01558
+    idx61_arm_r_joint1: -1.385
+    idx62_arm_r_joint2: -1.54747
+    idx63_arm_r_joint3: 1.56585
+    idx64_arm_r_joint4: -1.56578
+    idx65_arm_r_joint5: 0.00094
+    idx66_arm_r_joint6: 0.00191
+    idx67_arm_r_joint7: 0.04956
+  source: head

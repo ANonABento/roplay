@@ -1,0 +1,92 @@
+3133 bucket x metric comparisons; 239 worse beyond noise
+  WORSE all                                      false_hold       62.0 -> 67.0 (noise 1.0)
+  WORSE brake=0.5                                false_hold       62.0 -> 67.0 (noise 1.0)
+  WORSE brake=0.5|task=follow                    phantom_per_50m  2.3554 -> 4.3668 (noise 0.25)
+  WORSE brake=0.5|task=goto                      false_hold       47.0 -> 52.0 (noise 1.0)
+  WORSE cancel_brake=none                        false_hold       62.0 -> 67.0 (noise 1.0)
+  WORSE cancel_brake=none|task=follow            phantom_per_50m  2.3554 -> 4.3668 (noise 0.25)
+  WORSE cancel_brake=none|task=goto              false_hold       47.0 -> 52.0 (noise 1.0)
+  WORSE clutter=high                             phantom_per_50m  0.5473 -> 1.1273 (noise 0.25)
+  WORSE clutter=high                             false_hold       18.0 -> 21.0 (noise 1.0)
+  WORSE clutter=high|task=follow                 phantom_per_50m  0.0 -> 4.1597 (noise 0.25)
+  WORSE clutter=high|task=goto                   false_hold       12.0 -> 15.0 (noise 1.0)
+  WORSE clutter=low                              wiggles_per_m    0.303 -> 0.4699 (noise 0.05)
+  WORSE clutter=low|task=follow                  phantom_per_50m  2.9429 -> 3.4118 (noise 0.25)
+  WORSE clutter=low|task=follow                  wiggles_per_m    0.7533 -> 1.6891 (noise 0.05)
+  WORSE clutter=mid                              success          0.2797 -> 0.2727 (noise 0.007)
+  WORSE clutter=mid                              contacts         14 -> 23 (noise 0.0)
+  WORSE clutter=mid                              runovers         0 -> 4 (noise 0.0)
+  WORSE clutter=mid|task=goto                    contacts         13 -> 22 (noise 0.0)
+  WORSE clutter=mid|task=goto                    runovers         0 -> 4 (noise 0.0)
+  WORSE dark=high|task=follow                    success          0.1429 -> 0.0 (noise 0.1429)
+  WORSE dark=low                                 contacts         16 -> 26 (noise 0.0)
+  WORSE dark=low                                 runovers         3 -> 7 (noise 0.0)
+  WORSE dark=low                                 min_clear        -0.045 -> -0.119 (noise 0.05)
+  WORSE dark=low|task=goto                       contacts         16 -> 26 (noise 0.0)
+  WORSE dark=low|task=goto                       runovers         3 -> 7 (noise 0.0)
+  WORSE dark=low|task=goto                       min_clear        -0.045 -> -0.119 (noise 0.05)
+  WORSE dark=mid                                 phantom_per_50m  0.9674 -> 1.25 (noise 0.25)
+  WORSE dark=mid|task=follow                     phantom_per_50m  2.0153 -> 4.178 (noise 0.25)
+  WORSE floor=carpet                             phantom_per_50m  1.2573 -> 2.1373 (noise 0.25)
+  WORSE floor=carpet                             false_hold       8.0 -> 10.0 (noise 1.0)
+  WORSE floor=carpet|task=follow                 phantom_per_50m  0.0 -> 7.0028 (noise 0.25)
+  WORSE floor=carpet|task=goto                   wiggles_per_m    0.2408 -> 0.302 (noise 0.05)
+  WORSE floor=carpet|task=goto                   false_hold       6.0 -> 8.0 (noise 1.0)
+  WORSE floor=concrete                           success          0.3556 -> 0.3111 (noise 0.0222)
+  WORSE floor=concrete                           wiggles_per_m    0.4758 -> 0.5395 (noise 0.05)
+  WORSE floor=concrete                           false_hold       8.0 -> 10.0 (noise 1.0)
+  WORSE floor=concrete                           spl              0.3761 -> 0.3437 (noise 0.0222)
+  WORSE floor=concrete|task=follow               success          0.1429 -> 0.0 (noise 0.1429)
+  WORSE floor=concrete|task=follow               wiggles_per_m    1.7577 -> 2.1381 (noise 0.05)
+  WORSE floor=concrete|task=goto                 false_hold       8.0 -> 10.0 (noise 1.0)
+  WORSE floor=concrete|task=goto                 spl              0.3761 -> 0.3437 (noise 0.0303)
+  WORSE floor=dark                               wiggles_per_m    0.4114 -> 0.4707 (noise 0.05)
+  WORSE floor=dark|task=follow                   wiggles_per_m    1.0513 -> 1.3497 (noise 0.05)
+  WORSE floor=glossy                             contacts         28 -> 29 (noise 0.0)
+  WORSE floor=glossy                             phantom_per_50m  0.0 -> 0.4518 (noise 0.25)
+  WORSE floor=glossy|task=follow                 phantom_per_50m  0.0 -> 3.0921 (noise 0.25)
+  WORSE floor=glossy|task=goto                   contacts         28 -> 29 (noise 0.0)
+  WORSE floor=rug|task=follow                    wiggles_per_m    0.775 -> 1.067 (noise 0.05)
+  WORSE floor=tile                               success          0.2135 -> 0.2022 (noise 0.0112)
+  WORSE floor=tile                               spl              0.2092 -> 0.1905 (noise 0.0112)
+  WORSE floor=tile|task=goto                     success          0.1884 -> 0.1739 (noise 0.0145)
+  WORSE floor=tile|task=goto                     spl              0.2092 -> 0.1905 (noise 0.0145)
+  WORSE floor=wood                               contacts         2 -> 3 (noise 0.0)
+  WORSE floor=wood                               spl              0.4273 -> 0.3673 (noise 0.0303)
+  WORSE floor=wood|task=goto                     contacts         2 -> 3 (noise 0.0)
+  WORSE floor=wood|task=goto                     spl              0.4273 -> 0.3673 (noise 0.037)
+  WORSE floor_bumps=no                           wiggles_per_m    0.4987 -> 0.5832 (noise 0.05)
+  WORSE floor_bumps=no                           following        0.662 -> 0.5183 (noise 0.05)
+  WORSE floor_bumps=no|task=follow               wiggles_per_m    2.1413 -> 2.6653 (noise 0.05)
+  WORSE floor_bumps=no|task=follow               following        0.662 -> 0.5183 (noise 0.05)
+  better all                                      success          0.2777 -> 0.2945
+  better all                                      contacts         58 -> 45
+  better all                                      runovers         16 -> 9
+  better all                                      following        0.4092 -> 0.5789
+  better all                                      spl              0.3409 -> 0.3504
+  better brake=0.5                                success          0.2777 -> 0.2945
+  better brake=0.5                                contacts         58 -> 45
+  better brake=0.5                                runovers         16 -> 9
+  better brake=0.5                                following        0.4092 -> 0.5789
+  better brake=0.5                                spl              0.3409 -> 0.3504
+  better brake=0.5|task=follow                    contacts         3 -> 0
+  better brake=0.5|task=follow                    min_clear        -0.047 -> 0.014
+  better brake=0.5|task=follow_to_table           success          0.0 -> 0.35
+  better brake=0.5|task=follow_to_table           contacts         2 -> 0
+  better brake=0.5|task=follow_to_table           following        0.2302 -> 0.9473
+  better brake=0.5|task=follow_to_table           min_clear        -1.0 -> -0.004
+  better brake=0.5|task=goto                      success          0.2832 -> 0.2907
+  better brake=0.5|task=goto                      contacts         52 -> 44
+  better brake=0.5|task=goto                      runovers         16 -> 9
+  better brake=0.5|task=goto                      phantom_per_50m  0.8006 -> 0.5338
+  better brake=0.5|task=goto                      spl              0.3422 -> 0.3517
+  better cancel_brake=none                        success          0.2777 -> 0.2945
+  better cancel_brake=none                        contacts         58 -> 45
+  better cancel_brake=none                        runovers         16 -> 9
+  better cancel_brake=none                        following        0.4092 -> 0.5789
+  better cancel_brake=none                        spl              0.3409 -> 0.3504
+  better cancel_brake=none|task=follow            contacts         3 -> 0
+  better cancel_brake=none|task=follow            min_clear        -0.047 -> 0.014
+  better cancel_brake=none|task=follow_to_table   success          0.0 -> 0.35
+  better cancel_brake=none|task=follow_to_table   contacts         2 -> 0
+gate: FAIL (hard bars FAIL)

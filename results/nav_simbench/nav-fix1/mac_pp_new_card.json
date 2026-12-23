@@ -1,0 +1,776 @@
+{
+ "buckets": {
+  "all": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "brake=0.5": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "brake=0.5|task=follow_to_table": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "cancel_brake=none": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "cancel_brake=none|task=follow_to_table": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "latency=<=0.15": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "latency=<=0.15|task=follow_to_table": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "lidar_scale=1": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "lidar_scale=1|task=follow_to_table": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "navi_vx=none": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "navi_vx=none|task=follow_to_table": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "noise=x1": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "noise=x1|task=follow_to_table": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "people=walkers": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "people=walkers|task=follow_to_table": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "person_eyes=truth": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "person_eyes=truth|task=follow_to_table": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "plain=false": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "plain=false|task=follow_to_table": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "posture=hips_crouch": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "posture=hips_crouch|task=follow_to_table": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "sensors=measured": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "sensors=measured|task=follow_to_table": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "source=pproom": {
+   "n": 30,
+   "ran": 30,
+   "errors": 0,
+   "success": 0.3,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9642,
+   "min_clear": 0.007,
+   "ci": {
+    "success": 0.2484,
+    "contacts": 0.0,
+    "following": 0.1284,
+    "min_clear": 0.0263
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "source=pproom_wide": {
+   "n": 30,
+   "ran": 30,
+   "errors": 0,
+   "success": 0.6333,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9966,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0109,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "source=pproom_wide|task=follow_to_table": {
+   "n": 30,
+   "ran": 30,
+   "errors": 0,
+   "success": 0.6333,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9966,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0109,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "source=pproom|task=follow_to_table": {
+   "n": 30,
+   "ran": 30,
+   "errors": 0,
+   "success": 0.3,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9642,
+   "min_clear": 0.007,
+   "ci": {
+    "success": 0.2484,
+    "contacts": 0.0,
+    "following": 0.1284,
+    "min_clear": 0.0263
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "task=follow_to_table": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "vendor_check=true": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "vendor_check=true|task=follow_to_table": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "vendor_infl=0.16": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  },
+  "vendor_infl=0.16|task=follow_to_table": {
+   "n": 60,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.4667,
+   "contacts": 1,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9804,
+   "min_clear": -0.005,
+   "ci": {
+    "success": 0.1434,
+    "contacts": 1.4343,
+    "following": 0.0608,
+    "min_clear": 0.0117
+   },
+   "repeats": 3,
+   "bars": {
+    "contacts": false,
+    "runovers": null
+   }
+  }
+ },
+ "hard_pass": false,
+ "soft_fail": [],
+ "n_rows": 60,
+ "clock_invalid": 0
+}

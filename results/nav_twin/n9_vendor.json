@@ -1,0 +1,260 @@
+{
+ "summary": {
+  "vendor": {
+   "pass": 1,
+   "n": 10,
+   "at_shelf_s_median": 18.7,
+   "served_s_median": 108.5
+  }
+ },
+ "runs": [
+  {
+   "seed": 0,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['ginger ale']), slid 23 cm"
+   },
+   "error": "",
+   "problems": [
+    "pick [failed]: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "pick [failed]: Can't reach ginger_ale_1 cleanly (no grip has a clear approach). Nothing moved.",
+    "pick [failed]: Can't reach ginger_ale_2 cleanly (no grip has a clear approach). Nothing moved.",
+    "fetch [failed]: Unsure: fetch ginger ale stopped at pick: Can't reach ginger_ale_2 cleanly (no grip has a clear approach). Nothing moved."
+   ],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 15.7
+   },
+   "at_shelf_s": 18.9,
+   "served_s": 78.6,
+   "sim_s": 78.6,
+   "wall_s": 30.0
+  },
+  {
+   "seed": 1,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['ginger ale']), slid 22 cm"
+   },
+   "error": "",
+   "problems": [
+    "pick [failed]: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "pick [failed]: Can't reach ginger_ale_1 cleanly (no grip has a clear approach). Nothing moved.",
+    "fetch [failed]: Unsure: fetch ginger ale stopped at pick: Can't reach ginger_ale_1 cleanly (no grip has a clear approach). Nothing moved."
+   ],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 16.5
+   },
+   "at_shelf_s": 19.8,
+   "served_s": 77.2,
+   "sim_s": 77.2,
+   "wall_s": 27.4
+  },
+  {
+   "seed": 2,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['ginger ale']), slid 23 cm"
+   },
+   "error": "",
+   "problems": [
+    "pick [failed]: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "fetch [failed]: Unsure: fetch ginger ale stopped at pick: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved."
+   ],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 16.5
+   },
+   "at_shelf_s": 19.7,
+   "served_s": 79.0,
+   "sim_s": 79.0,
+   "wall_s": 26.4
+  },
+  {
+   "seed": 3,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "problems": [],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 15.5
+   },
+   "at_shelf_s": 18.7,
+   "served_s": 108.5,
+   "sim_s": 108.5,
+   "wall_s": 36.8
+  },
+  {
+   "seed": 4,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": false,
+   "failed": {
+    "nothing_dropped": "floor [], tipped ['ginger_ale_0']"
+   },
+   "error": "",
+   "problems": [],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 15.7
+   },
+   "at_shelf_s": 18.9,
+   "served_s": 114.4,
+   "sim_s": 114.4,
+   "wall_s": 55.9
+  },
+  {
+   "seed": 5,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['ginger ale']), slid 23 cm"
+   },
+   "error": "",
+   "problems": [
+    "pick [failed]: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "fetch [failed]: Unsure: fetch ginger ale stopped at pick: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved."
+   ],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 15.7
+   },
+   "at_shelf_s": 19.0,
+   "served_s": 74.6,
+   "sim_s": 74.6,
+   "wall_s": 22.0
+  },
+  {
+   "seed": 6,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['ginger ale']), slid 23 cm"
+   },
+   "error": "",
+   "problems": [
+    "pick [failed]: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "fetch [failed]: Unsure: fetch ginger ale stopped at pick: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved."
+   ],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 16.3
+   },
+   "at_shelf_s": 19.6,
+   "served_s": 79.3,
+   "sim_s": 79.3,
+   "wall_s": 21.8
+  },
+  {
+   "seed": 7,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['ginger ale']), slid 23 cm"
+   },
+   "error": "",
+   "problems": [
+    "pick [failed]: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "pick [failed]: Can't reach ginger_ale_1 cleanly (no grip has a clear approach). Nothing moved.",
+    "fetch [failed]: Unsure: fetch ginger ale stopped at pick: Can't reach ginger_ale_1 cleanly (no grip has a clear approach). Nothing moved."
+   ],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 16.4
+   },
+   "at_shelf_s": 19.7,
+   "served_s": 76.4,
+   "sim_s": 76.4,
+   "wall_s": 25.4
+  },
+  {
+   "seed": 8,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['ginger ale']), slid 22 cm"
+   },
+   "error": "",
+   "problems": [
+    "pick [failed]: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "fetch [failed]: Unsure: fetch ginger ale stopped at pick: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved."
+   ],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 16.3
+   },
+   "at_shelf_s": 19.5,
+   "served_s": 76.6,
+   "sim_s": 76.6,
+   "wall_s": 22.7
+  },
+  {
+   "seed": 9,
+   "persona": "rookie",
+   "speed": "vendor",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['ginger ale']), slid -0 cm",
+    "nothing_dropped": "floor ['ginger_ale_0', 'tonic_water_0'], tipped []"
+   },
+   "error": "",
+   "problems": [
+    "place [failed]: ginger_ale_0 isn't in the hand any more: it slipped out on the way and is on the floor. The hand is empty.",
+    "fetch [failed]: Unsure: fetch ginger ale stopped at place: ginger_ale_0 isn't in the hand any more: it slipped out on the way and is on the floor. The hand is empty.",
+    "hand_over [failed]: Can't reach the tray's edge (l:rim: torso/base -13 mm from something; waypoint 0: misses by 666.2 mm; rotated 8.6 deg off)."
+   ],
+   "go_to": {
+    "args": {
+     "place": "shelf"
+    },
+    "status": "done",
+    "s": 16.4
+   },
+   "at_shelf_s": 19.7,
+   "served_s": null,
+   "sim_s": 61.5,
+   "wall_s": 40.7
+  }
+ ]
+}

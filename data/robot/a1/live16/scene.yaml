@@ -1,0 +1,7 @@
+# From head frame live16 (scripts/see_table.py), 2026-12-01: A4's first real talk -> arm run.
+# Full coke can standing; teal sock bundle lying on its side (4.7 cm tall, top fit 5.6 x 8.5 cm turned -37 deg).
+table: {near_x: 0.481, height: 0.776, depth: 0.80, length: 1.60, y: 0.0}
+bin: {x: 0.992, y: -0.282, size: [0.26, 0.34, 0.11], z: 0.776}
+items:
+  - {name: can_0, kind: can, shape: cylinder, dims: [0.034, 0.124], x: 0.783, y: -0.023, mass: 0.35, rgba: [0.85, 0.1, 0.1, 1]}
+  - {name: sock_roll_0, kind: sock roll, shape: box, dims: [0.056, 0.085, 0.047], x: 0.689, y: 0.075, yaw: -0.65, mass: 0.05, friction: 1.0, rgba: [0.2, 0.6, 0.6, 1]}

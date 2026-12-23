@@ -1,0 +1,71 @@
+.....................................F...                                [100%]
+=================================== FAILURES ===================================
+____ test_recorded_looks_rehearse_exactly_as_before[cube_right_1641/right] _____
+
+look = 'cube_right_1641/right'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7918b6bdcc10>
+
+    @pytest.mark.slow
+    @pytest.mark.parametrize("look", list(LOOKS))
+    def test_recorded_looks_rehearse_exactly_as_before(look, monkeypatch):
+        """The robot-day 12-05 looks rehearse exactly as before the speed-up: the same verdict, grip, drop
+        spot, gate verdict and per-stage smallest clearances (world, self, unseen), the same violations,
+        physics steps and gate checks, and the same recorded path (stages, samples, last pose). The numbers
+        are the pre-speed-up rehearsal's (fixtures/rehearsal_1205_golden.json, made on this Mac); the
+        snapshot-pose looks were added after it (with the fitted grip contact and the planned way home)."""
+        import json
+        import os
+        from pathlib import Path
+    
+        from roplay.sim.rehearse import rehearse_grips
+        from roplay.sim.tabletop import load
+        from tests.test_a1 import _snap_joints
+    
+        root = Path(__file__).resolve().parents[1]
+        a1 = root / "data" / "robot" / "a1"
+        sf, item, jf, arm, probe = LOOKS[look]
+        monkeypatch.setenv("ROPLAY_LIFT_PROBE", "on" if probe else "off")
+        meas = load(a1 / sf)
+        joints = (_snap_joints() if jf == "snap" else json.loads((a1 / jf).read_text()) if jf
+                  else dict(meas.views[0].joints))
+        from roplay.sim.skills import SimSkills
+    
+        hows, real_path = [], SimSkills._retreat_path
+    
+        def retreat_path(self, *a, **kw):  # (every way home the empty hand was given, in order)
+            path, how = real_path(self, *a, **kw)
+            hows.append(how)
+            return path, how
+    
+        monkeypatch.setattr(SimSkills, "_retreat_path", retreat_path)
+        out = rehearse_grips(meas, item, joints, arms=[arm], record=True, prior=False)
+        c = out.get("clearance") or {}
+        tr = out.get("traj") or {}
+        got = {"ok": out.get("ok"), "why": out.get("why"), "hits": out.get("hits"),
+               "grip": ((out.get("pick") or {}).get("data") or {}).get("grip"),
+               "drop": ((out.get("drop") or {}).get("data") or {}).get("spot"), "tries": out.get("tries"),
+               "min_world_m": c.get("min_world_m"), "min_self_m": c.get("min_self_m"),
+               "min_unseen_m": c.get("min_unseen_m"), "violations": c.get("violations"), "steps": c.get("steps"),
+               "checks": c.get("checks"), "t_sim_s": out.get("t_sim_s"), "traj_len": len(tr.get("t") or []),
+               "traj_q_end": (tr.get("q") or [[None]])[-1], "stages": tr.get("stages")}
+        if jf == "snap":  # (what these looks are for: the way home they took, and every grip tried)
+            got["retreat_how"] = hows
+            got["grips_tried"] = [[g.get("grip"), g.get("result")] for g in out.get("grips") or []]
+        got = json.loads(json.dumps(got, default=str))
+        path = root / "tests" / "fixtures" / GOLDEN
+        gold = json.loads(path.read_text())
+        if os.environ.get("ROPLAY_REGEN_GOLDEN"):
+            gold[look] = got
+            path.write_text(json.dumps(gold, indent=1))
+>       assert got == gold[look]
+E       AssertionError: assert {'ok': False,...5@f1^7~', ...} == {'ok': False,...5@f1^7~', ...}
+E         
+E         Omitting 15 identical items, use -vv to show
+E         Differing items:
+E         {'tries': [{'grip': 'r:side25@f1^12~', 'ok': False, 'why': 'too close: obj_2|table_work -0 mm (needs 0) at discard:car... -0 mm (needs 0) at discard:carry (+1 more); drop failed: Let go of obj_2 but it missed the bin; the hand is empty.'}]} != {'tries': [{'grip': 'r:side25@f1^12~', 'ok': False, 'why': 'too close: obj_2|table_work -0 mm (needs 0) at discard:car... -0 mm (needs 0) at discard:carry (+1 more); drop failed: Let go of obj_2 but it missed the bin; the hand is empty.'}]}
+E         Use -v to get more diff
+
+tests/test_rehearsal_speed.py:315: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_rehearsal_speed.py::test_recorded_looks_rehearse_exactly_as_before[cube_right_1641/right]
+1 failed, 40 passed in 88.52s (0:01:28)

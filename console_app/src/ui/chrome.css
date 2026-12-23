@@ -1,0 +1,174 @@
+/* The v2 chrome (ui/Chrome.tsx): calm dark grey, ISA-101 high-performance HMI. Grey first; colour only for abnormal,
+   and each colour means one thing everywhere:
+     red    STOPPED, a fault, the link lost          amber  PAUSED, a warning
+     violet REAL ROBOT (a mode, not a state: no state uses it; user 12-13: never red)
+   Normal (moving, ready, OK) is grey and white. Every class here is cx-* (tests/test_console_css.py), so it can't
+   restyle another sheet's. The tokens are the theme the rest of the console moves to (plan M11). */
+.cx{--cx-bg:#26292e;--cx-panel:#2f3338;--cx-raise:#3a3f46;--cx-line:#474d55;--cx-ink:#e6e8eb;--cx-mute:#a3a9b1;--cx-faint:#767d86;
+  --cx-stop:#d9483e;--cx-stopBg:#4a2523;--cx-pause:#e0a23a;--cx-pauseBg:#4a3a1f;--cx-real:#a594f9;--cx-realBg:#2f2a4a;
+  --cx-focus:#7fb2ff;--cx-r:4px;--cx-mono:'JetBrains Mono',ui-monospace,Menlo,monospace;
+  flex:none;background:var(--cx-bg);color:var(--cx-ink);border-bottom:1px solid var(--cx-line);font:13px/1.3 Inter,system-ui,sans-serif;z-index:20}
+.cx kbd{font:500 10px var(--cx-mono);border:1px solid currentColor;border-radius:3px;padding:0 4px;opacity:.75}
+.cx button:focus-visible{outline:2px solid var(--cx-focus);outline-offset:1px}
+
+/* row 1: safety, then state, then the chips */
+.cx-r1{height:52px;display:flex;align-items:center;gap:8px;padding:0 12px;min-width:0;overflow:hidden}
+.cx-stop,.cx-slot{height:40px;padding:0 14px;border-radius:var(--cx-r);font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px;flex:none;
+  user-select:none;-webkit-user-select:none;touch-action:manipulation;position:relative;overflow:hidden}
+.cx-stop{background:var(--cx-stop);color:#fff;border:2px solid var(--cx-stop);min-width:128px;justify-content:center}
+.cx-stop.on{box-shadow:0 0 0 3px var(--cx-stopBg) inset}
+.cx-sq{font-size:13px}
+/* the three safety buttons (A Space, B R, C E; rules.ts slotMode): greyed when off; a hold fills over 1 s */
+.cx-slot{background:var(--cx-panel);color:var(--cx-ink);border:2px solid var(--cx-line);min-width:116px;justify-content:center;cursor:pointer}
+.cx-slotC{min-width:150px}
+/* a laptop at 1280 (r3 dogfood): STOP, the three safety buttons, a fault link and every chip at its shortest still ran
+   42 px past the edge and pushed REAL / TWIN off the screen. Below 1300 px the safety buttons keep their whole labels and
+   keys but drop their minimum widths and some padding. */
+@media (max-width:1300px){.cx-stop,.cx-slot{padding:0 10px;gap:6px}.cx-stop{min-width:104px}.cx-slot,.cx-slotC{min-width:0}}
+.cx-slot[data-mode=pause]{background:var(--cx-pause);border-color:var(--cx-pause);color:#1c1a16}
+.cx-slot[data-mode=start],.cx-slot[data-mode=go],.cx-slot[data-mode=resume]{background:var(--cx-ink);border-color:var(--cx-ink);color:#16181b}
+.cx-slot[data-mode=stop]{background:var(--cx-stopBg);border-color:var(--cx-stop);color:#fff}
+.cx-slot.dim{background:var(--cx-panel);border-color:var(--cx-line);color:var(--cx-ink)}  /* START during a robot fault (r3) */
+.cx-slot:disabled{background:none;border-color:var(--cx-line);color:var(--cx-faint);cursor:default;opacity:.6}
+.cx-slot .cx-t,.cx-slot kbd{position:relative}
+.cx-fill{position:absolute;inset:0;background:rgba(0,0,0,.22);transform:scaleX(0);transform-origin:left}
+.cx-slot[data-mode=reset] .cx-fill,.cx-slot[data-mode=end] .cx-fill{background:rgba(255,255,255,.16)}
+.cx-slot.holding .cx-fill{transition:transform 1s linear;transform:scaleX(1)}
+.cx-faultlink{height:28px;padding:0 10px;border-radius:var(--cx-r);border:1px solid var(--cx-stop);background:var(--cx-stopBg);color:#fff;
+  font-weight:600;font-size:12px;flex:none;cursor:pointer}
+.cx-sep{width:1px;height:28px;background:var(--cx-line);flex:none;margin:0 2px}
+.cx-state{display:flex;align-items:center;gap:8px;min-width:120px;flex:1 1 200px;height:40px;padding:0 10px;border-radius:var(--cx-r);background:var(--cx-panel)}
+.cx-state.k-stop{background:var(--cx-stopBg)}.cx-state.k-pause{background:var(--cx-pauseBg)}
+.cx-state.k-stop .cx-shape{color:var(--cx-stop)}.cx-state.k-pause .cx-shape{color:var(--cx-pause)}
+.cx-shape{font-size:15px;width:16px;text-align:center;flex:none}
+.cx-tx{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.cx-tx b{font:600 13px var(--cx-mono);white-space:nowrap}
+.cx-tx small{font:11px var(--cx-mono);color:var(--cx-mute);white-space:nowrap}
+.cx-chip{height:28px;display:flex;align-items:center;gap:6px;padding:0 10px;border:1px solid var(--cx-line);border-radius:var(--cx-r);background:var(--cx-panel);
+  color:var(--cx-mute);font:500 12px var(--cx-mono);white-space:nowrap;flex:none}
+/* chips never cut a word (polish 12-14): each holds its forms, longest first (ui/useFit.tsx shows the longest that fits
+   the row; the full text is in the tooltip). Only the form in data-show is drawn. */
+[data-fit] [data-form]{display:none}
+[data-fit]:not([data-show]) [data-form="0"],[data-fit][data-show="0"] [data-form="0"],[data-fit][data-show="1"] [data-form="1"],
+[data-fit][data-show="2"] [data-form="2"]{display:inline}
+.cx-ft{display:inline-flex;align-items:center;gap:6px}
+.cx-owner [data-form] .cx-k{margin-right:6px}
+.cx-chip.on{color:var(--cx-ink);border-color:var(--cx-mute)}
+.cx-chip.l-warn{border-color:var(--cx-pause);color:var(--cx-pause)}
+.cx-chip.l-bad{border-color:var(--cx-stop);color:#fff;background:var(--cx-stopBg)}
+.cx-chip b{font-weight:600;color:inherit}
+.cx-k{font:500 10px var(--cx-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--cx-faint)}
+.cx-hb{color:var(--cx-mute)}
+.cx-dot{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block;background:var(--cx-faint)}
+.cx-dot.ok{background:var(--cx-faint)}.cx-dot.warn{background:var(--cx-pause)}.cx-dot.bad{background:var(--cx-stop)}
+.cx-arm{height:28px;display:flex;align-items:center;gap:6px;padding:0 10px;border:1px solid var(--cx-line);border-radius:var(--cx-r);font:600 12px var(--cx-mono);color:var(--cx-mute);white-space:nowrap;flex:none}
+.cx-arm.real{border:2px solid var(--cx-real);color:var(--cx-real);background:var(--cx-realBg)}
+.cx-arm small{font-weight:400;color:var(--cx-faint)}.cx-arm small:empty{display:none}
+.cx-arm .cx-rec{font-weight:700;color:var(--cx-text,inherit)}  /* ● REC: the session records voices and faces (roplay.recording) */
+
+/* row 2: the pages, the Running-with strip, Activity */
+.cx-r2{height:32px;display:flex;align-items:stretch;gap:2px;padding:0 12px;border-top:1px solid var(--cx-panel);min-width:0}
+.cx-tab{display:flex;align-items:center;gap:6px;padding:0 10px;color:var(--cx-mute);font-size:13px;border-bottom:2px solid transparent;white-space:nowrap;flex:none}
+.cx-tab.on{color:var(--cx-ink);border-color:var(--cx-ink);font-weight:600}
+.cx-tab small{font:600 10px var(--cx-mono);background:var(--cx-raise);border-radius:8px;padding:0 5px;color:var(--cx-ink)}
+.cx-tab kbd{opacity:.5}
+.cx-tab .sess{max-width:none}  /* the session tag in the tab: whole words (the row has room since Running-with moved) */
+.cx-fill2{flex:1 1 0;min-width:8px}
+
+/* popovers, toasts, the drawer */
+.cx-pop{z-index:60;background:var(--cx-panel,#2f3338);color:#e6e8eb;border:1px solid #474d55;border-radius:6px;padding:8px;min-width:300px;max-width:440px;
+  box-shadow:0 12px 32px rgba(0,0,0,.45);font:12px/1.4 Inter,system-ui,sans-serif}
+.cx-row{display:grid;grid-template-columns:12px auto 1fr;gap:8px;align-items:center;padding:4px 2px;border-bottom:1px solid #3a3f46}
+.cx-row b{font:500 11px 'JetBrains Mono',monospace;text-align:right;color:#a3a9b1;overflow-wrap:anywhere}
+.cx-note{font-size:11px;color:#a3a9b1;margin:6px 0}
+.cx-btn{width:100%;height:30px;margin-top:6px;border-radius:4px;background:#e6e8eb;color:#16181b;font-weight:600}
+.cx-link{color:#7fb2ff;font-size:12px;padding:4px 0;display:inline-flex;gap:4px;align-items:center}
+.cx-link kbd{font:10px 'JetBrains Mono',monospace;border:1px solid currentColor;border-radius:3px;padding:0 3px}
+.cx-toasts{position:fixed;left:12px;bottom:12px;z-index:70;display:flex;flex-direction:column-reverse;gap:8px;width:min(380px,calc(100vw - 24px));overflow:auto}  /* placed by Toasts (dockStyle) */
+.cx-toast{background:#2f3338;color:#e6e8eb;border:1px solid #474d55;border-left:4px solid #e0a23a;border-radius:6px;padding:8px 10px;box-shadow:0 10px 28px rgba(0,0,0,.5);font-size:12px}
+.cx-toast.k-lease{border-left-color:#a3a9b1}
+.cx-tt{display:flex;gap:8px;align-items:flex-start}.cx-tt b{flex:1;font-weight:600;overflow-wrap:anywhere}
+.cx-tm{font:11px 'JetBrains Mono',monospace;color:#767d86;margin-right:8px}
+.cx-ta{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}
+.cx-fix{min-height:26px;padding:3px 10px;text-align:left;line-height:1.3;border-radius:4px;background:#e6e8eb;color:#16181b;font-weight:600;font-size:12px;display:inline-flex;align-items:center;gap:6px}
+.cx-fix.still{background:#3a3f46;color:#e6e8eb}
+.cx-fix kbd{font:10px 'JetBrains Mono',monospace;border:1px solid currentColor;border-radius:3px;padding:0 4px}
+.cx-x{color:#a3a9b1;font-size:16px;line-height:1;padding:0 4px}
+.cx-drawer{position:fixed;right:0;top:var(--cx-h,111px);bottom:0;width:min(460px,100vw);z-index:50;background:#26292e;color:#e6e8eb;border-left:1px solid #474d55;
+  display:flex;flex-direction:column;box-shadow:-12px 0 32px rgba(0,0,0,.35);font-size:12px}
+.cx-dh{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid #3a3f46}.cx-dh .cx-note{flex:1;margin:0}
+.cx-df{display:flex;flex-wrap:wrap;gap:4px;padding:8px 12px;border-bottom:1px solid #3a3f46}
+.cx-fk{height:24px;padding:0 8px;border:1px solid #474d55;border-radius:12px;color:#a3a9b1;font-size:11px}
+.cx-fk.on{background:#3a3f46;color:#e6e8eb}
+.cx-q{flex:1;min-width:80px;height:24px;background:#2f3338;border:1px solid #474d55;border-radius:4px;color:#e6e8eb;padding:0 6px;font:12px 'JetBrains Mono',monospace}
+.cx-dl{flex:1;overflow:auto;padding:4px 0}
+.cx-ev{padding:5px 12px;border-bottom:1px solid #2f3338;cursor:pointer;overflow-wrap:anywhere}
+.cx-ev:hover,.cx-ev.on{background:#2f3338}
+.cx-ev.k-refusal{border-left:3px solid #e0a23a}
+.cx-crumbs{margin:6px 0 2px;padding:6px 8px;background:#26292e;border-radius:4px;cursor:default}
+.cx-crumb{color:#a3a9b1;padding:1px 0}
+
+/* the Running-with strip, its own row under the tabs (polish 12-14: plain words with units, readable at 1280): one chip
+   per setting, each a link to its control (Robot -> Settings). Chips shorten their words to fit, never cut one. */
+.cx-r3{height:28px;display:flex;align-items:center;gap:4px;padding:0 12px;border-top:1px solid var(--cx-panel);min-width:0;overflow:hidden}
+.cx-runk{flex:none;margin-right:4px}
+.cx-rc{height:22px;display:flex;align-items:center;gap:5px;padding:0 7px;border:1px solid var(--cx-line);border-radius:var(--cx-r);color:var(--cx-ink);
+  font:500 11px var(--cx-mono);white-space:nowrap;flex:none}
+.cx-rc.unknown{border-style:dashed;color:var(--cx-mute)}  /* not known yet: a dash, why in the tooltip */
+.cx-rc:hover{border-color:var(--cx-mute)}
+.cx-rc.l-warn{border-color:var(--cx-pause);color:var(--cx-pause)}.cx-rc.l-bad{border-color:var(--cx-stop);color:#fff;background:var(--cx-stopBg)}
+.cx-r2{align-items:center}.cx-r2>.cx-tab{align-self:stretch}
+
+/* ---- faults (M3, ui/Faults.tsx): red only while a fault is there; flashing only while nobody has acknowledged it */
+.cx-faults{flex:none;max-width:none}
+.cx-fi{font-size:11px}
+.cx-faults.f-nodata{border-style:dashed;color:var(--cx-faint)}
+.cx-faults.f-gone{border-color:var(--cx-pause);color:var(--cx-pause)}
+.cx-faults.f-acked,.cx-faults.f-alarm,.cx-faults.f-loud{border-color:var(--cx-stop);color:#fff;background:var(--cx-stopBg)}
+.cx-faults.f-alarm,.cx-faults.f-loud{animation:cx-flash 1s steps(2,start) infinite}
+.cx-faults.f-loud{border-width:2px;font-weight:700}
+@keyframes cx-flash{50%{background:var(--cx-stop)}}
+@media (prefers-reduced-motion:reduce){.cx-faults.f-alarm,.cx-faults.f-loud{animation:none;outline:2px solid var(--cx-stop)}}
+.cx-toast.k-fault{border-left-color:#d9483e}
+.cx-ev.k-fault{border-left:3px solid #d9483e}
+.cx-fdrawer{width:min(520px,100vw)}
+.cx-fl{font-size:12px;color:#e6e8eb}
+.cx-fl-pad{padding:6px 12px}
+.cx-fl-top{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:6px 12px;border-bottom:1px solid #3a3f46}
+.cx-fl-data{font:11px 'JetBrains Mono',monospace;color:#a3a9b1}.cx-fl-data.nodata{color:#e0a23a}
+.cx-fl-row{padding:8px 12px;border-bottom:1px solid #3a3f46;border-left:4px solid transparent}
+.cx-fl-row.s-unack,.cx-fl-row.s-acked{border-left-color:#d9483e}.cx-fl-row.s-rtn_unack{border-left-color:#e0a23a}
+.cx-fl-row.alarm.s-unack{background:#4a2523}.cx-fl-row.shelved{border-left-style:dashed}
+.cx-fl-l1{display:flex;align-items:baseline;gap:8px;overflow-wrap:anywhere}.cx-fl-l1 b{flex:1;font-weight:600}
+.cx-fl-l1 code{font:11px 'JetBrains Mono',monospace;color:#a3a9b1}
+.cx-fl-st{font:700 10px 'JetBrains Mono',monospace;letter-spacing:.06em;color:#a3a9b1;flex:none}
+.cx-fl-row.s-unack .cx-fl-st,.cx-fl-row.s-acked .cx-fl-st{color:#ff8a80}.cx-fl-row.s-rtn_unack .cx-fl-st{color:#e0a23a}
+.cx-fl-l2{font-size:11px;color:#a3a9b1;margin-top:2px}
+.cx-fl-act{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+.cx-fl-hist{padding:6px 12px;color:#a3a9b1}.cx-fl-hist summary{cursor:pointer}.cx-fl-h{padding:2px 0;overflow-wrap:anywhere}
+.cx-fl-dark{background:#26292e;border-radius:4px;flex:1 1 auto;min-height:0;overflow:auto}
+/* ---- the guided Clear fault (M4) and the hold buttons */
+.cx-hold{position:relative;overflow:hidden;height:34px;padding:0 14px;border-radius:4px;border:1px solid #474d55;background:#e6e8eb;color:#16181b;font-weight:700;font-size:13px}
+.cx-hold[aria-disabled=true]{background:#3a3f46;color:#767d86;cursor:not-allowed}
+.cx-hold-fill{position:absolute;inset:0;background:rgba(0,0,0,.25);transform:scaleX(0);transform-origin:left}
+.cx-hold.holding .cx-hold-fill{transition:transform var(--cx-hold-ms,1s) linear;transform:scaleX(1)}
+.cx-hold-t{position:relative}
+.cx-clr{margin:8px 12px;padding:8px 10px;border:1px solid #d9483e;border-radius:6px;background:#2f3338;font-size:12px}
+.cx-clr-h{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}.cx-clr-h b{font-size:13px}.cx-clr-h .cx-note{margin:0}
+.cx-clr-checks{list-style:none;margin:0 0 8px;padding:0}
+.cx-clr-checks li{display:flex;align-items:center;gap:6px;padding:2px 0;color:#a3a9b1}
+.cx-clr-checks li.no{color:#e6e8eb}.cx-clr-checks li.no>span{color:#e0a23a}.cx-clr-checks li.ok>span{color:#767d86}
+.cx-fix-stop{background:#d9483e;color:#fff}
+.cx-clr-go{width:100%}
+.cx-clr-run{margin-top:8px;border-top:1px solid #3a3f46;padding-top:6px}
+.cx-clr-step{display:grid;grid-template-columns:16px 1fr;gap:0 6px;padding:2px 0}
+.cx-clr-step .cx-clr-d{grid-column:2;color:#a3a9b1;font:11px 'JetBrains Mono',monospace;overflow-wrap:anywhere}
+.cx-clr-step.s-fail .cx-clr-i{color:#e0a23a}.cx-clr-step.s-ok .cx-clr-i{color:#a3a9b1}
+.cx-clr-res{margin-top:6px;font-weight:600}.cx-clr-res.no{color:#e0a23a}
+/* the link banner (ui/LinkBanner.tsx, r3 item 4): a chrome row only while there is something to say about the link */
+.cx-banner{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:6px 12px;font-size:13px;border-top:1px solid var(--cx-line)}
+.cx-banner.l-bad{background:var(--cx-stopBg);color:#fff}
+.cx-banner.l-warn{background:var(--cx-pauseBg);color:#fff}
+.cx-banner.l-ok{background:var(--cx-panel);color:var(--cx-ink)}
+.cx-banner .cx-bfix{opacity:.85;font-size:12px}
+.cx-banner .cx-btn{height:24px;padding:0 10px;width:auto;flex:none}

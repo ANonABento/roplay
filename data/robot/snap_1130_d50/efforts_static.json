@@ -1,0 +1,112 @@
+{
+ "idx01_body_joint1": {
+  "position": -0.6939206823938718,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx02_body_joint2": {
+  "position": 1.5665218665120393,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx03_body_joint3": {
+  "position": -0.8681916867580187,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx04_body_joint4": {
+  "position": 0.0,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx05_body_joint5": {
+  "position": 0.0,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx11_head_joint1": {
+  "position": 0.0,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx12_head_joint2": {
+  "position": 0.0,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx13_head_joint3": {
+  "position": 0.34576210821863446,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx21_arm_l_joint1": {
+  "position": 1.2925550468143132,
+  "effort": -19.52634,
+  "effort_std": 0.016230970396128343
+ },
+ "idx22_arm_l_joint2": {
+  "position": -1.5975374908218711,
+  "effort": -0.41082,
+  "effort_std": 0.025249308901433322
+ },
+ "idx23_arm_l_joint3": {
+  "position": -1.5671168102222048,
+  "effort": 0.25812000000000007,
+  "effort_std": 0.014682833514005391
+ },
+ "idx24_arm_l_joint4": {
+  "position": -1.5672189805332133,
+  "effort": -12.401139999999998,
+  "effort_std": 0.018184619875048273
+ },
+ "idx25_arm_l_joint5": {
+  "position": -0.006131529734692261,
+  "effort": 0.052287999999999994,
+  "effort_std": 0.011163093478064224
+ },
+ "idx26_arm_l_joint6": {
+  "position": 0.00022875488499344624,
+  "effort": -1.125488,
+  "effort_std": 0.013921848153172786
+ },
+ "idx27_arm_l_joint7": {
+  "position": -0.015640077427550084,
+  "effort": -0.21011200000000002,
+  "effort_std": 0.01142041400300357
+ },
+ "idx61_arm_r_joint1": {
+  "position": -1.3847027567891206,
+  "effort": 17.12814,
+  "effort_std": 0.017683619538997004
+ },
+ "idx62_arm_r_joint2": {
+  "position": -1.5470693551212846,
+  "effort": 0.20547,
+  "effort_std": 0.013966892997370601
+ },
+ "idx63_arm_r_joint3": {
+  "position": 1.5659572142235176,
+  "effort": 0.33916,
+  "effort_std": 0.035582220279234966
+ },
+ "idx64_arm_r_joint4": {
+  "position": -1.5657323398305487,
+  "effort": -12.276940000000003,
+  "effort_std": 0.014400569433185689
+ },
+ "idx65_arm_r_joint5": {
+  "position": 0.0007944150942162387,
+  "effort": 0.09078400000000002,
+  "effort_std": 0.01359834342852099
+ },
+ "idx66_arm_r_joint6": {
+  "position": 0.00011511087706093095,
+  "effort": -1.1204,
+  "effort_std": 0.0116758896877283
+ },
+ "idx67_arm_r_joint7": {
+  "position": 0.04965442840111739,
+  "effort": 0.09534400000000001,
+  "effort_std": 0.008949551050192408
+ }
+}

@@ -1,0 +1,35 @@
+00:21:07 thor-qwen3.8-27b-nvfp4-spec-v4-trt16: start (first start builds the engines)
+did not come up; see /data/roplay/edgellm/serve.log
+[16:21:41.492] [INFO] [kvCacheManager.cpp:159:KVCacheManager] KVCacheManager(dtype=kHALF, layers=16, uniform=true) KV cache pool allocation: 1073741824 bytes (1024.00 MiB)
+[16:21:41.521] [INFO] [mambaCacheManager.cpp:188:MambaCacheManager] MambaCacheManager: allocated spec-verify intermediate state buffers (48 layers, maxSeqLen=60)
+[16:21:41.527] [INFO] [kvCacheManager.cpp:159:KVCacheManager] KVCacheManager(dtype=kHALF, layers=1, uniform=true) KV cache pool allocation: 335544320 bytes (320.00 MiB)
+[16:21:41.528] [INFO] [ropeCache.cpp:147:getOrCreate] RopeCache: creating new entry (rotaryDim=128, maxSeqLen=16384)
+[16:21:41.539] [INFO] [llmRankRuntime.cpp:539:initializeCommon] Runtime tensors successfully allocated.
+[16:21:41.539] [INFO] [guidedDecoder.cpp:840:initialize] GuidedDecoder initialized: maxBatchSize=1 maxRowsPerSlot=60 outputVocabSize=248320 bitmaskSize=7760 reducedVocab=no bitmaskBuffers=3.55 MB
+[16:21:41.539] [INFO] [decoderRegistry.cpp:111:DecoderRegistry] Selected eagle decoding strategy.
+[16:21:42.924] [INFO] [externalWeightManager.cpp:981:load] Prepared 330 model weight tensor(s) from checkpoint in 1358 ms (index 4 ms, validate 3 ms, map/register 1146 ms, peak mapped source 33558528 bytes, arena 912613120 bytes, aliases saved 0 bytes in 12 ms, transform 1336 ms)
+[16:21:43.043] [INFO] [TensorRT] [MemUsageChange] TensorRT-managed allocation in IExecutionContext creation: CPU +0, GPU +0, now: CPU 0, GPU 16756 (MiB)
+[16:21:43.046] [INFO] [externalWeightManager.cpp:1042:bindToContext] Bound 330 external weight tensor(s) to visual
+[16:21:43.053] [INFO] [llmRankRuntime.cpp:592:operator()] Visual runner successfully initialized
+Traceback (most recent call last):
+  File "/data/roplay/edgellm/venv16/bin/trtedge", line 10, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/data/roplay/edgellm/venv16/lib/python3.12/site-packages/tensorrt_edgellm/cli.py", line 65, in main
+    return module.main(args.arguments, prog=f"{parser.prog} {args.command}")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/roplay/edgellm/venv16/lib/python3.12/site-packages/tensorrt_edgellm/server/cli.py", line 38, in main
+    llm = load_model(**config.model.llm_kwargs())
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/roplay/edgellm/venv16/lib/python3.12/site-packages/tensorrt_edgellm/server/runtime/engine.py", line 2558, in load_model
+    runtime = runtime_class(**{**kwargs, "model": resolved})
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/roplay/edgellm/venv16/lib/python3.12/site-packages/tensorrt_edgellm/server/runtime/engine.py", line 1086, in __init__
+    self._load_runtime()
+  File "/data/roplay/edgellm/venv16/lib/python3.12/site-packages/tensorrt_edgellm/server/runtime/engine.py", line 1144, in _load_runtime
+    self._runtime = self._rt.LLMRuntime(
+                    ^^^^^^^^^^^^^^^^^^^^
+RuntimeError: [parallel rank 0] Failed to initialize runtime: ../oss-source/cpp/runtime/state/contextCache/contextCacheCoordinator.cpp:110: EAGLE+hybrid context reuse requires multi-row boundary hidden snapshot sizing that has not been validated with a real model.
+thor-qwen3.8-27b-nvfp4-spec-v4-trt16: server failed
+stopped
+ALL DONE

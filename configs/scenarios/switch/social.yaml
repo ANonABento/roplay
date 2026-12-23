@@ -1,0 +1,17 @@
+# Social / idle: chat, glance, gestures. Where a switch "back" lands when nothing is stashed.
+id: social
+session: social
+kind: social
+nav: true
+display: chatting
+words: [chat, talk, just talk, idle, hang out]
+context: >-
+  You are just chatting with the person now; nothing else is running.
+done_when: never
+on_stop: stay
+stash: drop
+posture: {name: neutral, est_s: 2.0, note: "arms down, torso neutral (the idle layer's rest), est."}
+models: []
+processes: []
+allow: ["tool:act", "gesture:*"]
+switch_to: [demo1_tabletop, follow, find, go_to, ping_pong]

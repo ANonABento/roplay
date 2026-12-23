@@ -1,0 +1,32 @@
+# How the eyes turn a sighting into mass / friction with a spread (roplay/perception/eyes/physics.py).
+# Three tiers, first that answers wins (physics_source in scene.yaml):
+#   catalogue -- a name for the item matches a category in categories.yaml: its bands
+#   vlm       -- no category matched, the VLM guessed a material / mass: friction from materials.yaml
+#                (never a raw mu from the model), its mass guess with a wide spread
+#   default   -- nothing to go on: mass from the measured size (density x volume), widest spread
+# Migrated from configs/item_physics.yaml (1e9af75). Override for a what-if: ROPLAY_ITEM_PHYSICS=<an
+# objects dir like this one, or an old-style item_physics yaml>.
+
+catalogue:
+  mass_rel_std: 0.15     # a single-value mass: std = 15 % of it
+  friction_std: 0.08
+  reject_fit: 3.0        # a category whose nominal size is >3x off (any side, sorted) is not this thing
+
+vlm:
+  mass_rel_std: 0.5      # the model's mass guess: +-50 % (1 sigma)
+  mass_min: 0.002
+  mass_max: 3.0
+  hollow_fill: 0.15      # no mass guess: density x volume x this for a hollow thing
+  liquid_fill: 0.8       # ... and this for one holding liquid
+
+default:
+  # Household things run ~50 kg/m^3 (foam, empty packaging) to ~1000 (anything full of liquid). The
+  # mean is a mid density over the fitted volume and the spread is wide enough that both ends sit
+  # inside ~2 std (sampled log-normal: +-2 sigma is x/ ~6.6 around 300). Was 150 / 0.8 until
+  # 2026-12-03: a full can named only by brand ("sprite") landed 6 std off (score_priors_on_props).
+  density_kg_m3: 300
+  mass_min: 0.02
+  mass_max: 0.6
+  mass_rel_std: 1.2
+  friction: 0.6
+  friction_std: 0.25
