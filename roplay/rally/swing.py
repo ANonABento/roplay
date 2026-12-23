@@ -498,6 +498,36 @@ def body_need(rally, q0: Dict[str, float], need: float = SWING_BODY_GAP) -> floa
     return min(need, rally.body_gap(q0) - 1e-4)
 
 
+def _samples_elsewhere(plan: SwingPlan, rally, need: Optional[float]):
+    """check_plan's sample loop when it runs elsewhere, the same answer: ROPLAY_CHECK_FAST (12-22, roplay.rally.swing_check,
+    here) or the planner pool (12-14, plan_pool: rally.check_pool). (first failure's GateResult or None, worst, done):
+    done False -- neither applies, check_plan's own loop runs."""
+    from roplay.rally import swing_check
+    from roplay.rally.safety_gate import GateResult
+
+    if swing_check.usable(rally):
+        first, worst = swing_check.samples(plan, rally, need, FAST_MARGIN, SWING_EDGE_M)
+        return first, worst, True
+    pool = getattr(rally, "check_pool", None)
+    if pool is None:
+        return None, None, False
+    ts, qs, t = [], [], plan.t_start
+    while t <= plan.t_end + 1e-9:
+        ts.append(t)
+        qs.append(plan.at(t, rally.names))
+        t += 0.005
+    first, worst = pool.check_samples(qs, need)
+    if first is None:
+        return None, worst, True
+    k, kind, val = first
+    if kind == "limits":
+        return GateResult(False, "out_of_reach", "swing passes a joint limit: " + val), None, True
+    if kind == "gate":
+        return val, None, True
+    return GateResult(False, "robot_refused", f"swing passes {val * 1e3:.0f} (IK units) from the robot's body "
+                      f"at +{ts[k] - plan.t_start:.2f} s ({'after' if ts[k] > plan.t_contact else 'before'} contact)"), None, True
+
+
 def check_plan(plan: SwingPlan, rally, lim: Limits, body: bool = True):
     """The gate on every 5 ms of the swing, and on a smooth stop from the fastest point; with `body`
     (default) also the arm's gap to the robot's own body (SWING_BODY_GAP, `body_need`) on the same
@@ -511,22 +541,10 @@ def check_plan(plan: SwingPlan, rally, lim: Limits, body: bool = True):
     worst = None
     t = plan.t_start
     need = body_need(rally, plan.at(t, rally.names)) if body else None
-    pool = getattr(rally, "check_pool", None)  # 12-14: the samples' checks on the planner pool (plan_pool): same answer
-    if pool is not None:
-        ts, qs = [], []
-        while t <= plan.t_end + 1e-9:
-            ts.append(t)
-            qs.append(plan.at(t, rally.names))
-            t += 0.005
-        first, worst = pool.check_samples(qs, need if body else None)
-        if first is not None:
-            k, kind, val = first
-            if kind == "limits":
-                return GateResult(False, "out_of_reach", "swing passes a joint limit: " + val)
-            if kind == "gate":
-                return val
-            return GateResult(False, "robot_refused", f"swing passes {val * 1e3:.0f} (IK units) from the robot's body "
-                              f"at +{ts[k] - plan.t_start:.2f} s ({'after' if ts[k] > plan.t_contact else 'before'} contact)")
+    first, worst, done = _samples_elsewhere(plan, rally, need)
+    if first is not None:
+        return first
+    if done:
         t = plan.t_end + 1.0  # (every sample done)
     while t <= plan.t_end + 1e-9:
         q = plan.at(t, rally.names)

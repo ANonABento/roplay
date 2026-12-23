@@ -142,6 +142,110 @@ def instrument_pool(timer: PhaseTimer) -> None:
     timer.wrap(rp, "_correct", "reaim")
 
 
+def _ab_check_fast(lc, on: bool) -> None:
+    from roplay.rally import swing_check
+
+    swing_check.ENABLED = on
+
+
+def _ab_learned(lc, on: bool) -> None:
+    from roplay.rally import lowcap_fast
+
+    if on and getattr(lc, "fast", None) is None:
+        lowcap_fast.install_from_env(lc)
+    elif not on:
+        lowcap_fast.uninstall(lc)
+
+
+def _ab_pool_take(lc, on: bool) -> None:
+    from roplay.rally import lowcap_fast
+
+    lowcap_fast.POOL_TAKE = on
+
+
+AB_MODES = {"check_fast": _ab_check_fast, "learned": _ab_learned, "pool_take": _ab_pool_take}
+
+
+def check_equiv(rally, jobs, perturb: int, seed: int) -> Dict:
+    """12-22 (pp-learnplan2): ROPLAY_CHECK_FAST against the original on the plans these jobs check (module doc)."""
+    import roplay.rally.swing as sw
+    from roplay.rally import lowcap
+    from roplay.rally import swing_check as sc
+
+    kept, orig = [], sw.check_plan
+
+    def keep(plan, rally_, lim, body=True):
+        kept.append((plan, lim))
+        return orig(plan, rally_, lim, body)
+
+    was = sc.ENABLED
+    sc.ENABLED, lowcap.check_plan = False, keep
+    try:
+        for _, t_apply, fn in jobs:
+            fn(t_apply)
+    finally:
+        lowcap.check_plan = orig
+    sc.ENABLED = True
+    out = {"usable": sc.usable(rally), "jit": sc.JIT, "plans": _equiv_plans(rally, kept, sc),
+           "samples": _equiv_samples(rally, kept, perturb, seed)}
+    sc.ENABLED = was
+    return out
+
+
+def _equiv_plans(rally, kept, sc) -> Dict:
+    """Every kept plan checked with the fast body check off and on: ok, reason, detail, both clearances equal."""
+    from roplay.rally.swing import check_plan
+
+    same, oks, ms = 0, 0, {False: [], True: []}
+    for plan, lim in kept:
+        out = {}
+        for flag in (False, True):
+            sc.ENABLED = flag
+            t = time.perf_counter()
+            g = check_plan(plan, rally, lim)
+            ms[flag].append((time.perf_counter() - t) * 1e3)
+            out[flag] = (bool(g.ok), g.reason, g.detail, float(g.table_clearance), float(g.net_clearance))
+        same += out[False] == out[True]
+        oks += out[False][0]
+    return {"plans": len(kept), "same": same, "ok": oks,
+            "ms_off": {"p50": pct(ms[False], 50), "p90": pct(ms[False], 90)},
+            "ms_on": {"p50": pct(ms[True], 50), "p90": pct(ms[True], 90)}}
+
+
+def _equiv_samples(rally, kept, perturb: int, seed: int) -> Dict:
+    """The body verdict on every sample of every kept plan and `perturb` noisy copies (0.02 / 0.1 rad, alternating),
+    at need SWING_BODY_GAP, the sample's own exact gap and a hair either side: body_ok vs Rally.body_gap."""
+    from roplay.rally import swing_check as sc
+    from roplay.rally.swing import SWING_BODY_GAP
+
+    rng = np.random.default_rng(seed)
+    kin, names = rally.kin, rally.names
+    n = bad = under = 0
+    calls = {"n": 0, "fell": 0}
+
+    def counted(q):
+        calls["n"] += 1
+        return rally.body_gap(q)
+
+    for plan, _ in kept:
+        t = plan.t_start
+        while t <= plan.t_end + 1e-9:
+            q0 = plan.at(t, names)
+            x0 = np.array([q0[j] for j in names])
+            for k in range(perturb + 1):
+                q = dict(zip(names, (x0 if k == 0 else x0 + rng.normal(0, 0.02 if k % 2 else 0.1, len(x0))).tolist()))
+                g = rally.body_gap(q)
+                for need in (SWING_BODY_GAP, g, g - 1e-12, g + 1e-12):
+                    kin.fk(q)
+                    c0 = calls["n"]
+                    got = sc.body_ok(kin, counted, q, need)
+                    calls["fell"] += calls["n"] > c0
+                    want = None if g >= need else g
+                    n, under, bad = n + 1, under + (want is not None), bad + (got != want)
+            t += 0.005
+    return {"verdicts": n, "mismatches": bad, "under_need": under, "fell_back_to_original": calls["fell"]}
+
+
 def _bits(x, y) -> bool:
     """Two job outcomes (plan_pool_check._sig) equal bit for bit."""
     return x[0] == y[0] and all(np.array_equal(np.asarray(u), np.asarray(v)) for u, v in zip(x[1:], y[1:]))
@@ -167,6 +271,14 @@ def main(argv=None) -> int:
                     "reference screen (ROPLAY_PLAN_FAST=0's path) and every job's outcome compared, exactly and to 1e-6")
     ap.add_argument("--cprofile", type=int, default=0, help="also print the top N functions (cProfile, cold pass)")
     ap.add_argument("--stats", action="store_true", help="also print the planner's notes (why options were dropped)")
+    ap.add_argument("--ab", default=None, choices=sorted(AB_MODES), help="12-22: warm passes alternate A / B on the "
+                    "same jobs (pass 0 cold A, then A B A B ...): check_fast = swing_check.ENABLED off / on; learned = "
+                    "the full planner / the fast path (lowcap_fast); pool_take = the fast path on the pool, IK only / a "
+                    "whole option per process (plan_pool_take; needs --procs). Summaries warm_a / warm_b and every job's outcome "
+                    "compared bit for bit")
+    ap.add_argument("--equiv", type=int, default=None, help="12-22: after the timed passes, check_plan with "
+                    "ROPLAY_CHECK_FAST off vs on on every plan the jobs check, and the body verdict on every sample "
+                    "plus N perturbed copies of it (roplay.rally.swing_check)")
     a = ap.parse_args(argv)
 
     from plan_async_probe import record
@@ -199,9 +311,13 @@ def main(argv=None) -> int:
         prof = cProfile.Profile()
     lc.stats.clear()
     try:
+        ab_sigs = {"a": None, "b": None}
         for rep in range(a.reps):
             if prof is not None and rep == 0:
                 prof.enable()
+            side = "b" if a.ab and rep > 0 and rep % 2 == 0 else "a"
+            if a.ab:
+                AB_MODES[a.ab](lc, side == "b")
             rows = []
             for i, (kind, t_apply, fn) in enumerate(jobs):
                 timer.job = defaultdict(float)
@@ -212,9 +328,14 @@ def main(argv=None) -> int:
                 cpu = (time.process_time() - c0) * 1e3
                 ph = {k: v * 1e3 for k, v in timer.job.items()}
                 ph["other"] = max(0.0, wall - sum(ph.values()))
-                rows.append({"kind": kind, "wall_ms": wall, "cpu_ms": cpu, "phases": ph, "outcome": _sig(res)[0]})
+                rows.append({"kind": kind, "wall_ms": wall, "cpu_ms": cpu, "phases": ph, "outcome": _sig(res)[0],
+                             "side": side})
                 if rep == 0:
                     sigs.append(_sig(res))
+                if a.ab and rep > 0 and ab_sigs[side] is None:
+                    ab_sigs.setdefault(side + "_rows", []).append(_sig(res))
+            if a.ab and rep > 0 and ab_sigs[side] is None:
+                ab_sigs[side] = ab_sigs.pop(side + "_rows")
             passes.append(rows)
             if rep == 0:
                 notes = dict(lc.stats)
@@ -224,6 +345,9 @@ def main(argv=None) -> int:
             lc.fast_screen = False
             ref_sigs = [_sig(fn(t_apply)) for _, t_apply, fn in jobs]
             lc.fast_screen = True
+        if a.ab:
+            AB_MODES[a.ab](lc, False)
+        equiv = check_equiv(rally, jobs, a.equiv, a.seed) if a.equiv is not None else None
     finally:
         timer.undo()
         if pool is not None:
@@ -255,6 +379,18 @@ def main(argv=None) -> int:
     res = {"stage": a.stage, "points": a.points, "seed": a.seed, "jobs": len(jobs), "procs": a.procs,
            "record_s": round(rec_s, 1), "jit_warm_s": warm_s, "host": os.uname().nodename, "cpus": os.cpu_count(),
            "cold": summ(passes[0]), "warm": summ([r for p in passes[1:] for r in p]) if len(passes) > 1 else None}
+    if a.ab:
+        warm = [r for p in passes[1:] for r in p]
+        res["ab"] = a.ab
+        res["warm_a"] = summ([r for r in warm if r["side"] == "a"])
+        res["warm_b"] = summ([r for r in warm if r["side"] == "b"]) if any(r["side"] == "b" for r in warm) else None
+        if ab_sigs["a"] is not None and ab_sigs["b"] is not None:
+            diff = [i for i, (x, y) in enumerate(zip(ab_sigs["a"], ab_sigs["b"])) if not _bits(x, y)]
+            res["ab_outcomes"] = {"jobs": len(ab_sigs["a"]), "bit_identical": len(ab_sigs["a"]) - len(diff),
+                                  "different": diff[:20], "plans_a": sum(x[0] == "plan" for x in ab_sigs["a"]),
+                                  "plans_b": sum(x[0] == "plan" for x in ab_sigs["b"])}
+    if equiv is not None:
+        res["equiv"] = equiv
     if a.compare:
         exact = [i for i, (x, y) in enumerate(zip(sigs, ref_sigs)) if not _bits(x, y)]
         close = [i for i, (x, y) in enumerate(zip(sigs, ref_sigs)) if not same(x, y)]
@@ -279,8 +415,8 @@ def main(argv=None) -> int:
         pstats.Stats(prof).sort_stats("tottime").print_stats(a.cprofile)
         pstats.Stats(prof).sort_stats("cumulative").print_stats(a.cprofile)
     rows = []
-    for name in ("cold", "warm"):
-        s = res[name]
+    for name in ("cold", "warm", "warm_a", "warm_b"):
+        s = res.get(name)
         if not s:
             continue
         rows.append(f"{name}: {s['n']} jobs, wall p50/p90/p99 {s['wall_ms']['p50']}/{s['wall_ms']['p90']}/"

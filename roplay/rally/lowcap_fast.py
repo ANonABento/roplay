@@ -18,6 +18,10 @@ plan: measured on recorded jobs by plan_fast_check.py) or, rarely, a later optio
 
 Not covered (the planner runs in full): the run-3 stroke shape, run-7 spread terms / deferral, P2 off-centre contact and
 re-plan ranking.
+
+On the planner pool (12-22, pp-learnplan2; `_pooled`): every option is pre-checked first, then the survivors' IK goes
+out through the pool (ROPLAY_POOL_TAKE=1: one whole option per process, roplay.rally.plan_pool_take) and the first that
+passes in rank order is the plan -- the one the loop above takes.
 """
 
 from __future__ import annotations
@@ -41,6 +45,11 @@ PRE_ACC = 3.0
 # without a pose net (the library pose: 0.03-0.38 rad off the IK's): lost 0 of 12 plans at 2.0 / 5.0, 5 at 1.1 / 1.3
 LIB_PRE_VEL = 2.0
 LIB_PRE_ACC = 5.0
+# 12-22 (pp-learnplan2): ROPLAY_POOL_TAKE=1 -- with a planner pool, a process takes a whole option (IK, stroke,
+# check_plan, reach) and the robot process takes the first that passed in rank order (roplay.rally.plan_pool_take).
+# Default off: on recorded robot-path jobs (Spark, 3 cores, ROPLAY_CHECK_FAST on) the same plans bit for bit but no
+# faster at p90 (pool 3: 19.5 -> 21.0 ms; p99 38 -> 31 ms): most slow jobs take their first surviving option
+POOL_TAKE = os.environ.get("ROPLAY_POOL_TAKE", "0").strip().lower() not in ("", "0", "off", "false", "no")
 
 
 def enabled() -> bool:
@@ -88,6 +97,9 @@ class FastPath:
             return None, "no face / push at this cap lands it"
         loose = replace(lim, vel=lim.vel * self.pre_vel, acc=lim.acc * self.pre_acc, jerk=lim.jerk * self.pre_acc)
         posture = dict(zip(lc.rally.names, np.asarray(state[0], float).tolist()))
+        pool = getattr(lc, "pool", None)
+        if pool is not None and pool.usable(lc):
+            return self._pooled(lc, opts, cands, ekf, now, lim, state, t_go, pre, loose, posture)
         why, tried = "run-up: not enough time at this cap", 0
         for ch in opts[:getattr(lc, "max_exact", 12)]:
             if not self.fits(lc, ch, t_go, state, loose, pre, posture):
@@ -104,6 +116,28 @@ class FastPath:
             lc._note("fast: no option fits in time (pre-check)")
         self._bump("refused")
         return None, why
+
+    def _pooled(self, lc, opts, cands, ekf, now, lim, state, t_go, pre, loose, posture) -> Tuple[Optional[object], str]:
+        """12-22 (pp-learnplan2): with the planner pool (roplay.rally.plan_pool), every option pre-checked first (here:
+        ~0.1-0.3 ms each), then the survivors' exact solves through the pool in rank order (its "push" mode: one per
+        process, the next rank as soon as one is free) and the planner's own _take -- the first that passes, as the
+        one-at-a-time loop above takes it (the same options in the same order; only the pool's own Jacobian-cache
+        history can differ, as for the full planner on the pool)."""
+        top = [ch for ch in opts[:getattr(lc, "max_exact", 12)] if self.fits(lc, ch, t_go, state, loose, pre, posture)]
+        self._bump("pruned", min(len(opts), getattr(lc, "max_exact", 12)) - len(top))
+        if not top:
+            lc._note("fast: no option fits in time (pre-check)")
+            self._bump("refused")
+            return None, "run-up: not enough time at this cap"
+        self._bump("pooled jobs")
+        if POOL_TAKE:  # 12-22: one whole option (IK, stroke, check) per process (roplay.rally.plan_pool_take)
+            from roplay.rally.plan_pool_take import pooled_take
+
+            plan, why = pooled_take(lc, getattr(lc, "pool"), top, cands, ekf, now, lim, state, t_go, pre)
+        else:
+            plan, why = lc._take(top, cands, ekf, now, lim, state, t_go, pre)
+        self._bump("planned" if plan is not None else "refused")
+        return plan, why
 
     def fits(self, lc, ch, t_go: float, state, loose, pre, posture: Dict[str, float]) -> bool:
         """The option's stroke, from the predicted exact pose (or the library pose), fits under the loosened limits."""

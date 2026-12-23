@@ -208,6 +208,13 @@ def configure_returns(rally, ready_file: Path = READY_FILE, ball_params: Optiona
 def _warm_jit() -> Optional[float]:
     """Compile / load the numba flight model before play (its first call otherwise takes ~2 s inside a plan)."""
     try:
+        from roplay.rally import swing_check
+
+        if swing_check.ENABLED:  # 12-22 (ROPLAY_CHECK_FAST): its numba pair cull too
+            swing_check.warm()
+    except ImportError as e:  # the fast check then compiles on its first plan (slower first plan, same result)
+        print(f"swing_check warm: {e}")
+    try:
         from roplay.rally import ball_physics as bp
         from roplay.rally import flight_jit
 
