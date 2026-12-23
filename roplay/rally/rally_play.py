@@ -27,7 +27,7 @@ import numpy as np
 from roplay.rally import ballistics as bl
 from roplay.rally.ekf import BallEKF
 from roplay.rally.feedforward import derivs
-from roplay.rally.routine import Rally
+from roplay.rally.routine import Rally, no_zone
 from roplay.rally.schemas import RallyPhase, RallyReceipt
 from roplay.rally.swing import FAST_MARGIN, SWING_EDGE_M, Limits, Segment, SwingPlan, body_need, plan_swing
 from roplay.robot.safety import SafetyViolation, position_violations
@@ -135,7 +135,9 @@ def ready_pose(rally: Rally) -> Optional[Dict[str, float]]:
     face to the person. The arm can hold it in several shapes (the IK keeps the elbow family of its
     starting guess) and each shape reaches a different part of the contact window: the shape that
     reaches the most wins, the lowest elbow among those that reach nearly as much (the repo's natural
-    arm). Cached per stand."""
+    arm). Cached per stand. None with no ready pose cached and no middle zone to build one from (pp-robotpath3)."""
+    if getattr(rally, "_q_rally_ready", None) is None and READY_ZONE not in rally.zones:
+        return None
     if getattr(rally, "_q_rally_ready", None) is None and READY_PICK == "seed":
         z = rally.zones[READY_ZONE]
         p = np.array([float(rally.gate.shoulder_table[0]) + READY_FWD, z[1], READY_UP])
@@ -332,13 +334,23 @@ def smooth_stop(rally: Rally, lim: Limits, drive: Drive) -> float:
     return rally.robot.now() - t0
 
 
-def play_rally(rally: Rally, lim: Limits, max_hits: int = 20) -> RallyReceipt:
+def _start_refusal(rally: Rally, lim: Limits) -> Optional[RallyReceipt]:
+    """play_rally's checks before anything moves: the cap, the person, and (pp-robotpath3) a middle zone at all."""
     why = can_swing(rally, lim)
     if why:
         return rally._receipt("aborted", "robot_refused", READY_ZONE, notes=why)
     p = rally._person()
     if not p.ok:
         return rally._receipt("aborted", "person_in_reach", READY_ZONE, notes=p.detail)
+    if READY_ZONE not in rally.zones:  # the arm holds no blade point along the end line from here
+        return rally._receipt("aborted", "out_of_reach", READY_ZONE, notes=no_zone(rally, READY_ZONE).detail)
+    return None
+
+
+def play_rally(rally: Rally, lim: Limits, max_hits: int = 20) -> RallyReceipt:
+    refused = _start_refusal(rally, lim)
+    if refused is not None:
+        return refused
     rally.points += 1
     rally.called = READY_ZONE
     q_ready = ready_pose(rally)

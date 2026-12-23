@@ -135,6 +135,8 @@ def ready_for_robot(rally, q, blade=None, face=None) -> Tuple[Optional[Dict[str,
         dp, da = float(np.linalg.norm(p - np.asarray(blade))), mount.face_angle_deg(n, face)
         if dp > READY_POS_TOL_M or da > READY_FACE_TOL_DEG:
             for name, seed in (("its own joints", q_m), ("the middle zone pose", rally.zone_q("middle"))):
+                if seed is None:  # pp-robotpath3: no middle zone here
+                    continue
                 ok, qs, pe, ae, *_ = rally.kin.solve(rally.table.to_base(np.asarray(blade, float)),
                                                      rally.table.dir_to_base(np.asarray(face, float)), seed, rounds=3)
                 if ok and not position_violations(rally.kin.profile, qs) and rally.gate.pose(qs, FAST_MARGIN).ok:

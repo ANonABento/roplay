@@ -366,7 +366,7 @@ def install_route_fallback(rally) -> None:
 
     def route(q_t, zone):
         legs, bad = route0(q_t, zone)
-        if legs is not None:
+        if legs is not None or zone not in getattr(r, "zones", (zone,)):  # pp-robotpath3: no such zone: a refusal, no detour
             return legs, bad
         pos, _ = r.kin.fk(q_t)
         legs2, _ = r._route(r._q_cmd(), q_t, r.table.to_table(pos), f"the {zone} zone (ready blade point)")
@@ -431,6 +431,8 @@ def ready_follows_mount(rally, q, blade=None, face=None, tol_deg: float = READY_
     if off <= tol_deg:
         return q, None
     for name, seed in (("its own joints", q), ("the middle zone pose", rally.zone_q("middle"))):
+        if seed is None:  # pp-robotpath3: no middle zone here
+            continue
         ok, qs, pe, ae, *_ = rally.kin.solve(rally.table.to_base(want_p), rally.table.dir_to_base(want_n), seed, rounds=3)
         if ok and not position_violations(rally.kin.profile, qs) and rally.gate.pose(qs, FAST_MARGIN).ok:
             return qs, (f"ready pose re-solved for this mount: its face was {off:.0f} deg off (> {tol_deg:.0f}); "
