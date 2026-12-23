@@ -630,12 +630,13 @@ def one_seed_lowcap(args):
     rallies = []
     ends = {}  # truth index -> how the rally that ended on that ball ended
     t0 = time.time()
-    while len(ball_rows(tw.truths)) < a["balls"] and len(rallies) < 4 * a["balls"]:
+    setup_failed = None if "middle" in r.zones else no_zone_note(tw)  # pp-robotpath3: this seed's setup can't play
+    while setup_failed is None and len(ball_rows(tw.truths)) < a["balls"] and len(rallies) < 4 * a["balls"]:
         rec = rp.play_rally(r, lim, max_hits=a["max_hits"])
         rallies.append({"outcome": rec.outcome, "returns": rec.rally_hits, "reason": rec.abort_reason, "notes": rec.notes[:100]})
         if tw.truths:
             ends[len(tw.truths) - 1] = (rec.outcome, rec.notes[:100])
-    balls = ball_rows(tw.truths, float(r.zones["middle"][1]))[: a["balls"]]
+    balls = ball_rows(tw.truths, float(r.zones["middle"][1]) if setup_failed is None else 0.0)[: a["balls"]]
     if a.get("diag"):
         balls = diagnose(tw, r, balls, ends, cap)
     if a.get("shot_class") or opp_twin is not None:  # 12-18 (pp-anticipate): each ball's difficulty class
@@ -651,7 +652,7 @@ def one_seed_lowcap(args):
         Path(a["record"]).mkdir(parents=True, exist_ok=True)
         with open(Path(a["record"]) / f"{a['shots']}_c{cap}_s{seed}.pkl", "wb") as f:
             pickle.dump({"args": a, "seed": seed, "balls": recorder.balls(int(a.get("record_horizon") or 190))}, f)
-    return {"seed": seed, "rallies": rallies, "balls": balls, "faults": tw.robot.health(),
+    return {"seed": seed, "rallies": rallies, "balls": balls, "faults": tw.robot.health(), "setup_failed": setup_failed,
             "min_table_clear_m": tw.min_table_clear, "min_net_clear_m": tw.min_net_clear,
             "min_table_distance_m": tw.min_table_distance, "paddle_peak_ms": tw.paddle_peak,
             "paddle_peak_play_ms": tw.paddle_peak_play,
@@ -782,6 +783,21 @@ def diagnose(tw, r, balls, ends, cap):
     return rows
 
 
+def no_zone_note(tw) -> str:
+    """pp-robotpath3 (12-22): why a twin seed can't play: no blade point along the end line (Rally.zones empty), e.g.
+    seed 73's right gripper stopped on the generated booth's counter in the walk-up (SimRobot's random scene), so the
+    arm never reached the tuck and the stance was off. The seed is reported as unplayed, not a crash."""
+    m, d = tw.robot.m, tw.robot.d
+    root = m.body_rootid[m.body(tw.robot.profile.base_frame).id]
+    touching = set()
+    for c in d.contact[: d.ncon]:
+        b1, b2 = m.geom_bodyid[c.geom1], m.geom_bodyid[c.geom2]
+        if (m.body_rootid[b1] == root) != (m.body_rootid[b2] == root):  # the robot against something else
+            touching.add(m.body(b2 if m.body_rootid[b1] == root else b1).name)
+    touching = sorted(touching - {"world", "floor"})
+    return "no middle zone (zones_for found no blade point)" + (f"; robot touching {', '.join(touching)}" if touching else "")
+
+
 def rp_ready(r):
     import roplay.rally.rally_play as rp
 
@@ -808,8 +824,9 @@ def main_lowcap(a):
                "return_rate_loose": round(loose / max(1, n), 3),  # the rule before run 7 (own-half dribbles count)
                "return_rate_clean": round(ret / max(1, n), 3),  # = return_rate (the 12-08 name)
                "judge": a.get("judge") or "clean",
-               "per_seed_loose": {s["seed"]: round(sum(b.get("returned_loose", False) for b in s["balls"]) / max(1, len(s["balls"])), 3) for s in res},
-               "per_seed": {s["seed"]: round(sum(b["returned"] for b in s["balls"]) / max(1, len(s["balls"])), 3) for s in res},
+               "per_seed_loose": {s["seed"]: round(sum(b.get("returned_loose", False) for b in s["balls"]) / max(1, len(s["balls"])), 3) for s in res if s["balls"]},
+               "per_seed": {s["seed"]: round(sum(b["returned"] for b in s["balls"]) / max(1, len(s["balls"])), 3) for s in res if s["balls"]},
+               "setup_failed": {s["seed"]: s["setup_failed"] for s in res if s.get("setup_failed")},  # pp-robotpath3: unplayed
                "touched": round(sum(b["touched"] for b in balls) / max(1, n), 3),
                "longest_rally": max((x["returns"] for x in rallies), default=0), "rallies": len(rallies),
                "faults": [f for s in res for f in s["faults"]],

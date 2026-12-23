@@ -121,6 +121,14 @@ def zones_for(kin: PaddleKin, gate: SafetyGate, table: TableFrame, seed: Dict[st
     return zones, qs
 
 
+def no_zone(rally, zone: str) -> GateResult:
+    """pp-robotpath3 (12-22): the refusal for a zone the rally has no blade point for (zones_for found none, e.g. a
+    twin seed whose arm stopped on the booth's counter in setup): out_of_reach, nothing moves."""
+    have = ", ".join(rally.zones) or "none"
+    return GateResult(False, "out_of_reach", f"no {zone} zone: the arm holds no blade point along the end line from "
+                                             f"here (zones: {have})")
+
+
 def arm_body_gap(kin, q: Dict[str, float]) -> float:
     """Rally.body_gap for a PaddleKin (also the planner pool's processes, roplay.rally.plan_pool)."""
     ik = kin.ik
@@ -180,6 +188,8 @@ class Rally:
             self._tick(q)
 
     def zone_q(self, zone: str) -> Optional[Dict[str, float]]:
+        if zone not in self._q_zone and zone not in self.zones:  # pp-robotpath3: no such zone here (none found)
+            return None
         if zone not in self._q_zone:
             ok, q, pe, ae, problems = self.kin.solve(self.table.to_base(self.zones[zone]),
                                                      self.table.dir_to_base(FACE), self._q_now())
@@ -303,7 +313,10 @@ class Rally:
         paddle before the shoulder swings it forward); a Cartesian path for the blade -- up first
         (rising in place, a little back or forward), out to behind the end line, across, then into the
         zone -- IK'd every few cm, then shortcut; the joints moved in three groups one after the other.
-        Returns (waypoints, None) or (None, the last refusal)."""
+        Returns (waypoints, None) or (None, the last refusal); a zone this stand has none of (pp-robotpath3: the
+        arm holds no blade point along the end line from here, `zones == {}`) is a refusal, not a KeyError."""
+        if zone not in self.zones:
+            return None, no_zone(self, zone)
         return self._route(self._q_cmd(), q_t, self.zones[zone], f"the {zone} zone")
 
     def route_to(self, q_t: Dict[str, float], what: str):
