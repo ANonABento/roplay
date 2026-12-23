@@ -383,7 +383,7 @@ def one_seed_lowcap(args):
         lc.push_ref = a.get("push_ref")  # P1 (12-12): None = today's grid
         from roplay.rally import lowcap_fast as _lf
 
-        if _lf.enabled():  # 12-22 (ROPLAY_RALLY_LEARNED_PLAN=1): the fast plan path (pre-check, optional ranker)
+        if _lf.enabled():  # 12-22 (ROPLAY_RALLY_LEARNED_PLAN=1): the fast plan path (pose-net pre-check)
             _lf.install_from_env(lc)
         if a.get("ball_speed_rule") is not None:  # P1 (12-12), TWIN ONLY what-if: the fast-ball rule's threshold
             # (profile rally.max_safe_ball_speed_ms, 6.5: faster balls get no stroke); the profile is untouched
