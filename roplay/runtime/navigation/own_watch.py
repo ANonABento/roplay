@@ -35,7 +35,8 @@ log = logging.getLogger("roplay.nav")
 SWEEP_MARGIN = 0.03  # m round the footprint (the LiDAR's 2 cm sigma + 1 cm; the planner keeps 4.5 cm: this fires inside it)
 MIN_HITS = 4  # points inside the swept footprint that hold (the watch's MIN_POINTS 8 let a corner meet a thin edge -- a
 #               table leg, a glass panel's frame -- that gives the LiDAR fewer points: bench corner contacts at crawl)
-MEM_MARGIN = 0.045  # m for the map's cells (own_planner.MARGIN 2 cm + half a 5 cm cell: the planner's own rule)
+MEM_MARGIN = 0.02  # m for the map's cells: a cell centre inside the footprint + 2 cm (the planner keeps 4.5 cm to cell centres;
+#                    at 4.5 cm here the check held most moves the planner chose: bench 6/63 vs 34/97 without it)
 MEM_R = 1.2  # m: the map's cells this near base_link are checked
 ARM_SIDE = 0.344  # m: the carry pose's elbows (own_planner.ARM_SIDE): the swept width (the band is the whole body's)
 ALPHA = 2.0  # rad/s^2: the turn's braking (own_planner.ALPHA, GUESS)
