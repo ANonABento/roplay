@@ -381,6 +381,10 @@ def one_seed_lowcap(args):
     if a["planner"] == "lowcap":
         lc = LowCapStroke(r, replan=not a["no_replan"], plan_use=a["push_use"]).install()
         lc.push_ref = a.get("push_ref")  # P1 (12-12): None = today's grid
+        from roplay.rally import lowcap_fast as _lf
+
+        if _lf.enabled():  # 12-22 (ROPLAY_RALLY_LEARNED_PLAN=1): the fast plan path (pose-net pre-check)
+            _lf.install_from_env(lc)
         if a.get("ball_speed_rule") is not None:  # P1 (12-12), TWIN ONLY what-if: the fast-ball rule's threshold
             # (profile rally.max_safe_ball_speed_ms, 6.5: faster balls get no stroke); the profile is untouched
             r.cfg = r.cfg.model_copy(update={"max_safe_ball_speed_ms": float(a["ball_speed_rule"])})
@@ -655,6 +659,7 @@ def one_seed_lowcap(args):
             "planner_stats": lc.stats if lc else r.plan_stats, "decisions": lc.decisions if lc else [],
             "correct_stats": getattr(r, "correct_stats", {}), "dm_unaimable": dm_skips,
             "plan_worker": worker.stats.summary() if worker is not None else None,
+            "fast_plan": dict(lc.fast.stats) if lc is not None and getattr(lc, "fast", None) is not None else None,
             "miss_offsets_cm": {k: np.round(v * 100, 1).tolist() for k, v in near.items()
                                 if tw.truths[k].paddle_contact is None},
             "command_cap": r.robot.profile.control.max_joint_vel_rad_s, "plan_vel": lim.vel, "wall_s": round(time.time() - t0, 1),

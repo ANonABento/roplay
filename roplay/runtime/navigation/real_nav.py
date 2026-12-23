@@ -98,6 +98,7 @@ from roplay.runtime.navigation.real_nav_follow import FollowMixin  # noqa: F401
 from roplay.runtime.navigation.real_nav_drive import DriveMixin  # noqa: F401
 from roplay.runtime.navigation.real_nav_replan import ReplanMixin  # noqa: F401
 from roplay.runtime.navigation.real_nav_arrive import ArriveMixin, _DockBase, _ShiftFailed  # noqa: F401
+from roplay.runtime.g2.swallowed import swallowed
 
 # measured speed / commanded twist of the vendor's velocity mode (nav4 runbook row S1 measures it: odometry and the
 # LiDAR scan match vs the command). 1.0 until then: the 12-15 reading of 0.36 at 0.30 came from the map-pose estimator
@@ -226,8 +227,8 @@ class RealNavDriver(GoToMixin, FollowMixin, DriveMixin, ReplanMixin, ArriveMixin
             # sees while the base stands or turns is seen clear for a later turn -- at the watch's own 10 Hz)
             try:
                 fl.obstacles((1.0, 0.0), 0.0)
-            except Exception:  # noqa: BLE001 -- no frame: the cells stay without evidence
-                pass
+            except Exception as swx:  # noqa: BLE001 -- no frame: the cells stay without evidence
+                swallowed("nav: floor watch update", swx, logger="roplay.nav")
         if abs(w) < W_MIN:
             return None
         flight = self._in_flight(now)

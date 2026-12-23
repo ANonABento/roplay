@@ -59,6 +59,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+from roplay.runtime.g2.swallowed import swallowed
 
 log = logging.getLogger("roplay.voice")
 
@@ -199,16 +200,16 @@ def fingerprint(skills) -> str:
         from roplay.sim import g2_model
 
         h.update(repr(getattr(g2_model, "_grip", None)).encode())
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as swx:  # noqa: BLE001
+        swallowed("ready plans: grip model in the plan key", swx)
     try:
         from roplay.motion import grip_log
         from roplay.storage.item_memory import memory_path
 
         h.update(_stat(grip_log.robot_log_path()).encode())
         h.update(_stat(memory_path()).encode())
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as swx:  # noqa: BLE001
+        swallowed("ready plans: grip log / item memory in the plan key", swx)
     h.update(str(len(getattr(getattr(skills, "grip_log", None), "records", None) or [])).encode())
     return h.hexdigest()[:16]
 

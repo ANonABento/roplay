@@ -190,6 +190,11 @@ class _Stop(Exception):
         self.reason, self.why = reason, why
 
 
+ACC_CLIP_RAD_S2 = None  # pp-robotpath (12-22; ROPLAY_RALLY_ACC_CLIP, roplay.rally.fast_mode): without a feedforward (the
+# robot) the command's velocity changes at most this much per second per joint (Drive._acc_clip). None: off
+BRAKE_SHARE = 0.5  # ... the approach back onto the path brakes at this share of it (the rest: the path's own changes)
+
+
 class Drive:
     """Commands the arm along a desired path. With a feedforward (Rally.feedforward, e.g. the twin's
     TwinFeedforward) the command is shifted so the soft joint controller lands on the desired path;
@@ -208,10 +213,12 @@ class Drive:
 
     def go(self, q: Dict[str, float], qd=None, qdd=None) -> None:
         cmd = self.ff(q, qd or self.zero, qdd or self.zero) if self.ff else q
+        last = getattr(self, "last_cmd", None) or self.rally._q_cmd()
+        if ACC_CLIP_RAD_S2 and not self.ff:
+            cmd = self._acc_clip(last, cmd)
         # never command outside the safe range (the feedforward shift can lean past a limit), nor
         # faster than the robot's cap (the shift makes commands run ahead of the arm)
         cmd = {j: min(self.hi[j], self.cap4.get(j, self.hi[j]), max(self.lo[j], v)) for j, v in cmd.items()}
-        last = getattr(self, "last_cmd", None) or self.rally._q_cmd()
         step = 0.98 * current_cap(self.rally.robot) / self.rally.rate
         cmd = self._link_clip(last, {j: last[j] + max(-step, min(step, v - last[j])) for j, v in cmd.items()})
         if position_violations(self.rally.kin.profile, cmd):  # e.g. a coupled limit (|j6 + j7|) the
@@ -222,6 +229,38 @@ class Drive:
         self.prev_cmd, self.last_cmd = last, cmd
         self.rally._tick(cmd)
         self.prev, self.des = self.des, dict(q)
+
+    def _acc_clip(self, last: Dict[str, float], want: Dict[str, float]) -> Dict[str, float]:
+        """pp-robotpath (12-22, ACC_CLIP_RAD_S2): the command's per-tick velocity change bounded per joint. A path that
+        steps (a re-plan / re-aim branching in the command's past, a plan's start) was sent as one tick's jump -- twin
+        p99 77 rad/s^2, single ticks ~390, against the vendor servo's ~22. The clipped command chases the path with a
+        brake-able approach (never faster toward it than it can stop at the clip: no overshoot past the path), and is
+        the path itself whenever the step fits (then bit-identical). Applied before the safe-range, cap and link
+        clips, which stay the last word. `acc_clipped` counts the ticks it changed."""
+        raw_prev = getattr(self, "_raw_last", None)
+        prev = getattr(self, "last_cmd", None)
+        pc = getattr(self, "prev_cmd", None)
+        self._raw_last = dict(want)
+        if prev is None or pc is None or raw_prev is None:
+            return want
+        rate, dt = self.rally.rate, 1.0 / self.rally.rate
+        dv = ACC_CLIP_RAD_S2 * dt
+        out, clipped = {}, False
+        for j, c in want.items():
+            v0 = (last[j] - pc[j]) * rate
+            v = (c - last[j]) * rate
+            e = raw_prev[j] - last[j]  # how far the command trailed the path last tick
+            if abs(e) <= 1e-9 and abs(v - v0) <= dv:  # on the path and the step fits: the path itself
+                out[j] = c
+                continue
+            clipped = True
+            vp = (c - raw_prev[j]) * rate  # the path's own velocity
+            r = np.sign(e) * min(abs(e) * rate, np.sqrt(2.0 * ACC_CLIP_RAD_S2 * BRAKE_SHARE * abs(e)))
+            v = min(v0 + dv, max(v0 - dv, vp + r))
+            out[j] = c if abs(c - (last[j] + v * dt)) <= 1e-9 else last[j] + v * dt
+        if clipped:
+            self.acc_clipped = getattr(self, "acc_clipped", 0) + 1
+        return out
 
     def _link_clip(self, last: Dict[str, float], cmd: Dict[str, float]) -> Dict[str, float]:
         """At NEAR's link-point speed (speed_caps.near_link_speed_m_s; with a governor only at NEAR): the step
@@ -309,11 +348,15 @@ def play_rally(rally: Rally, lim: Limits, max_hits: int = 20) -> RallyReceipt:
     if legs is None:
         return rally._receipt("aborted", bad.reason, READY_ZONE, notes=bad.detail)
     prev_reflex = getattr(rally.robot, "reflex", None)
-    rally.robot.reflex = None  # the rally polls stop words itself: a stop at swing speed must be smooth
     hits, peak, last_q = 0, 0.0, rally._q_cmd()
+    drive = None
     try:
         rally._set(RallyPhase.SETTING)
+        # pp-robotpath (12-22): the glide to ready (the robot's speed) keeps the robot's own stop-word hold (it was off
+        # from here: a stop word in this glide waited for READY); the rally polls stop words itself from READY on, where
+        # a stop at swing speed must be smooth
         rally.glide(legs)
+        rally.robot.reflex = None
         drive = Drive(rally)
         back_to = None
         while True:
@@ -340,6 +383,14 @@ def play_rally(rally: Rally, lim: Limits, max_hits: int = 20) -> RallyReceipt:
     except SafetyViolation as e:
         rally._set(RallyPhase.ABORTING)
         return rally._receipt("aborted", "robot_refused", READY_ZONE, peak, notes=str(e), hits=hits)
+    except BaseException as e:  # pp-robotpath (12-22): any other error mid-point (a planner job's, a reader's, a bug):
+        # the arm decelerates smoothly before the error goes on (it held its last swing command before); the robot's
+        # own refusals hold by themselves (safe_end.robot_refused)
+        from roplay.rally.safe_end import hold_on_error
+
+        rally._set(RallyPhase.ABORTING)
+        hold_on_error(rally, lim, drive, e)
+        raise
     finally:
         rally.robot.end_servo()
         worker = getattr(rally, "plan_worker", None)

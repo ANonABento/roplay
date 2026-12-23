@@ -11,6 +11,7 @@ from typing import Any, Dict, Optional
 
 from roplay.runtime.g2.console import setup_tools as st
 from roplay.runtime.g2.console.common import CPUS
+from roplay.runtime.g2.swallowed import swallowed
 
 
 class Health:
@@ -196,8 +197,8 @@ class Health:
                 try:
                     body, _ = self._get("/v1/models", 1.0)
                     self.model = os.path.basename(json.loads(body)["data"][0]["id"])
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception as swx:  # noqa: BLE001
+                    swallowed("health: read the LLM model name", swx, logger="roplay.console")
             h["llm"]["model"] = self.model
         for b, url in self.urls.items():  # the brains not in use: a look every 10 s
             if b == self.selected:

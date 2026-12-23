@@ -86,6 +86,7 @@ from roplay.runtime.g2.vendor_safety import ContactTrip
 from roplay.robot import speed_policy
 from roplay.robot.speed_cap import current_cap, current_link_limit, link_move_ticks, link_speed_for, link_violation
 from roplay.robot.speed_cap import vendor_step_violations
+from roplay.runtime.g2.swallowed import swallowed
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # --- safety constants (class A: code, never config; each pinned by tests/test_b4_runtime_audit.py) ---------------
@@ -382,8 +383,8 @@ class RealG2:
         except ContactTrip as e:
             try:
                 self.gate.stop(f"contact: {e}"[:200])
-            except Exception:  # noqa: BLE001 -- the log and the exception still say it
-                pass
+            except Exception as swx:  # noqa: BLE001 -- the log and the exception still say it
+                swallowed("real: latch STOP after a contact trip", swx, every_s=0, error=True)
             self._stopped_by(e)
             self._let_go()
             raise
@@ -1066,8 +1067,8 @@ class RealG2:
         who = None
         try:
             who = self.gate.closed_by()
-        except Exception:  # noqa: BLE001 -- an older gate module / unreadable: the reason still goes out
-            pass
+        except Exception as swx:  # noqa: BLE001 -- an older gate module / unreadable: the reason still goes out
+            swallowed("real: read who closed the gate", swx)
         self._record("arm_stopped", why=f"{type(e).__name__}: {e}", by=who)
         self.say_log(f"[real] arm STOPPED ({type(e).__name__}): {e}" + (f" -- gate closed by {who}" if who else ""))
         guard = getattr(self, "guard", None)

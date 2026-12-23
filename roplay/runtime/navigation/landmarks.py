@@ -42,6 +42,7 @@ from scipy import ndimage
 
 from roplay.runtime.navigation.detect import ITEM_WORDS, LANDMARKS, Detection
 from roplay.runtime.navigation.places import STANDOFF, PlaceMap, Pose, TableBox, table_spots, tidy, wrap
+from roplay.runtime.g2.swallowed import swallowed
 
 LOOK_EVERY_M = 1.5  # m driven between two looks (twin landmark bench: 1.5 / 2.5 / 3.5 compared, results/nav_twin)
 LOOK_TURN = math.radians(60)  # rad turned since the last look: a look (a new direction seen)
@@ -462,8 +463,8 @@ def save_look(root: Path, i: int, view, dets, pose) -> None:
         (root / f"look_{i:02d}.json").write_text(json.dumps({"pose": [float(v) for v in pose], "detections": meta,
                                                              "joints": {k: float(v) for k, v in dict(getattr(view, "joints", {}) or {}).items()},
                                                              "base_z": float(getattr(view, "base_z", 0.0) or 0.0)}))
-    except Exception:  # noqa: BLE001 -- a picture is for review only
-        pass
+    except Exception as swx:  # noqa: BLE001 -- a picture is for review only
+        swallowed("landmarks: save a look for review", swx, logger="roplay.nav")
 
 
 class LandmarkRig:

@@ -164,8 +164,13 @@ class Box:
 class FakeWorld:
     """The simulated base and the vendor's answers. All state under `lock`; the sim thread steps it."""
 
-    def __init__(self, speedup: float = 1.0, start: Pose = (0.0, 0.0, 0.0), seed: int = 0, profile=None):
+    def __init__(self, speedup: float = 1.0, start: Pose = (0.0, 0.0, 0.0), seed: int = 0, profile=None, timer=None):
+        from roplay.runtime.navigation.sim_clock import WallClock
+
         self.speedup = float(speedup)
+        # sim2-infra: every wait / sleep of the sim goes through one timer: WallClock(speedup) = the scaled wall clock
+        # as before (default); sim_clock.Lockstep = a deterministic run as fast as the CPU allows (the bench)
+        self.timer = timer if timer is not None else WallClock(self.speedup, src=self)
         self.lock = threading.RLock()
         self.rng = np.random.default_rng(seed)
         self.t = 0.0
@@ -259,13 +264,13 @@ class FakeWorld:
             return self.t
 
     def wait(self, ev: threading.Event, s: float) -> bool:
-        return ev.wait(max(0.0, s) / self.speedup)
+        return self.timer.wait(ev, s)
 
     def _call(self, name: str, s: float = CALL_S) -> None:
         with self.lock:
             self.calls.append((self.t, name))
             self.call_wall.append((time.perf_counter(), name))  # (the benches time our side on the wall clock)
-        time.sleep(s / self.speedup)
+        self.timer.sleep(s)
 
     def start(self) -> "FakeWorld":
         self._thread = threading.Thread(target=self._run, name="fake-vendor", daemon=True)
@@ -278,7 +283,7 @@ class FakeWorld:
             self._thread.join(1.0)
 
     def _run(self) -> None:
-        while not self._stop.wait(SIM_DT / self.speedup):
+        while not self.timer.wait(self._stop, SIM_DT):
             self.step(SIM_DT)
 
     # --- frames ----------------------------------------------------------------------------------------------------
@@ -299,7 +304,7 @@ class FakeWorld:
             p = self.odom_pose()
             lag = self.rng.uniform(0.0, self.read_lag_s) if self.read_lag_s > 0 else 0.0
         if lag:
-            time.sleep(lag / self.speedup)
+            self.timer.sleep(lag)
         return p
 
     def _odom_now(self) -> Pose:
@@ -780,7 +785,7 @@ class FakeWorld:
                     kw = {"timestamp_ns": int(t_pose * 1e9)} if w.pose_stamps else {}
                     out = NS(position=NS(x=x + n[0], y=y + n[1], z=0.0), orientation=_quat(th), **kw)
                 if lag:
-                    time.sleep(lag / w.speedup)
+                    w.timer.sleep(lag)
                 return out
 
             def get_odom_info(self):

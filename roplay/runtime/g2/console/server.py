@@ -85,6 +85,7 @@ from roplay.runtime.g2.console.homing import HomingMixin
 from roplay.runtime.g2.console.views import ViewsMixin
 from roplay.runtime.g2.console.looks import LooksMixin
 from roplay.runtime.g2.console.commands import CommandsMixin
+from roplay.runtime.g2.swallowed import swallowed
 
 STATIC = os.path.join(HERE, "static")
 
@@ -228,15 +229,15 @@ class Console(PagesMixin, LoopsMixin, SetupMixin, SessionMixin, HomingMixin, Vie
         await self.post(ws, json.dumps(self.faults.msg(), default=str))
         try:
             await self.post(ws, json.dumps({"t": "arm", "arm": self.arm.read()}))
-        except Exception:  # noqa: BLE001 -- (arm_loop sends it again within a second)
-            pass
+        except Exception as swx:  # noqa: BLE001 -- (arm_loop sends it again within a second)
+            swallowed("console: arm status for a new page", swx, logger="roplay.console")
         for view in (self.navdesk and self.navdesk.view, self.rallydesk and self.rallydesk.view, self.factorydesk.msg):
             if view is None:  # (each desk's own loop sends it again)
                 continue
             try:
                 await self.post(ws, json.dumps(view()))
-            except Exception:  # noqa: BLE001 -- (the desk's own loop sends it again)
-                pass
+            except Exception as swx:  # noqa: BLE001 -- (the desk's own loop sends it again)
+                swallowed("console: desk view for a new page", swx, logger="roplay.console")
         first = not self.clients
         self.clients.add(ws)
         self.feed.pages = len(self.clients)

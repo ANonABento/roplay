@@ -1,0 +1,46 @@
+WARNING: ARB_clip_control unavailable while mjDEPTH_ZEROFAR requested, depth accuracy will be limited
+
+  empty-scene capture (1 s): everyone at least 2 m from the robot, nothing moving near it, the arm still
+  scene mask: OK: masked {'head_depth': 0, 'lidar_front': 0, 'lidar_rear': 0} cells (0.00 % of the stop sphere); unexplained {'head_depth': 0.0, 'lidar_front': 0.0, 'lidar_rear': 0.0} (4.1 s)
+
+>>> RETURNS 1/10: feed one gentle ball to the robot's forehand (it returns it, then holds)
+  -> return_out  hits 0 long
+
+>>> RETURNS 2/10: feed one gentle ball to the robot's forehand (it returns it, then holds)
+  -> return_out  hits 0 bounced on our half
+
+>>> RETURNS 3/10: feed one gentle ball to the robot's forehand (it returns it, then holds)
+  -> returned  hits 1 1 returns: stopped there
+
+>>> RETURNS 4/10: feed one gentle ball to the robot's forehand (it returns it, then holds)
+  -> returned  hits 1 1 returns: stopped there
+
+>>> RETURNS 5/10: feed one gentle ball to the robot's forehand (it returns it, then holds)
+  -> human_missed  hits 0 no bounce on our half
+
+>>> RETURNS 6/10: feed one gentle ball to the robot's forehand (it returns it, then holds)
+  -> returned  hits 1 1 returns: stopped there
+
+>>> RETURNS 7/10: feed one gentle ball to the robot's forehand (it returns it, then holds)
+  -> human_missed  hits 0 long
+
+>>> RETURNS 8/10: feed one gentle ball to the robot's forehand (it returns it, then holds)
+  SIGTERM: stopping (the arm holds, then goes back to the tuck when safe; SIGTERM again: leave now)
+  -> aborted voice_stop_word hits 0 heard "stop"; stopped smoothly in 10 ms and holding
+  end: {'result': 'tucked', 'why': ''}
+
+=== pass lines ===
+  PASS  speed: 1.5 rad/s (evidence ceiling 2 rad/s; stops 1: 0.118 s, 1.5: 0.149 s, 2: 0.168 s)  (needs covered by a passing stop test; ROPLAY_OPERATOR_ONLY=1 above the NEAR cap)
+  PASS  table: calibrated before the stance (no fit in the stance: the near edge is out of view)  (needs a session / pre-stance table)
+  PASS  ball_offset: none (no passed ballcheck in this session)  (needs informational)
+  PASS  scene_mask: masked {'head_depth': 0, 'lidar_front': 0, 'lidar_rear': 0} cells (0.00 % of the stop sphere); unexplained {'head_depth': 0.0, 'lidar_front': 0.0, 'lidar_rear': 0.0}  (needs the still scene learned with nobody near (refused if something moves, or if it would hide > 2 % of the stop sphere))
+  PASS  planner_compiled: numba flight model warm  (needs numba installed (pip install numba))
+  PASS  no_faults: 0  (needs 0 (no refusal, trip or safety stop))
+  FAIL  returns: 4/8 landed on the person's half  (needs >= 3 of >= 10 fair feeds)
+  PASS  plan_ms_p90: {'jobs': 64, 'p50': 0.0, 'p90': 0.0, 'max': 0.0, 'late': {}, 'by_kind': {'plan': {'n': 16, 'p50': 0.0, 'p90': 0.0}, 'update': {'n': 48, 'p50': 0.0, 'p90': 0.0}}}  (needs p90 <= 50 ms (the plan budget, --plan-budget: a job over it is dropped))
+  PASS  min_table_clear_m: 0.244 (3228 ticks sampled)  (needs >= 0.12 over the table, > 0 samples)
+  PASS  min_table_distance_m: 0.158  (needs >= 0.1 (closest paddle corner to the table's body))
+  PASS  robot_receipt: {'health_after': [], 'top_speed': 'twin'}  (needs healthy)
+  PASS  bounce_learn: {'bounces': 9, 'robot_half': 9, 'table_e0': 0.9668, 'kz_at_3ms': 0.907, 'dz_cm': -0.96, 'e0_measured': 7, 'kz_naive_p50': 0.794}  (needs informational (the session's bounces: table_e0 for the predictor, the residual ball height))
+
+NOT PASSED -> /private/tmp/claude-501/s/651001242179/scratchpad/rp/ab/C_s7/ping_pong/20261222_161006_returns/summary.json

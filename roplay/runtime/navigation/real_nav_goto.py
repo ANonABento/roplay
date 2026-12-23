@@ -18,6 +18,7 @@ from roplay.runtime.navigation.real_nav_settings import (BRAKE_WAIT_S, LOC_LOST_
                                                          START_S, WATCH_DIR_SPEED, WATCH_EVERY, WATCH_HOLD_S,
                                                          WATCH_RESENDS, navi_vx)
 from roplay.runtime.navigation.real_nav_result import NavResult, _off
+from roplay.runtime.g2.swallowed import swallowed
 
 
 class GoToMixin:
@@ -29,8 +30,11 @@ class GoToMixin:
         """NavTools' go_to: navigate_to, then the dock for a table place (if a docker is given). Under the `standoff`
         arrival (nav4, `arrive.py`, the default): normal_navi to the place's stand-off when it is near furniture, then
         our final approach and the LiDAR dock (`arrive_at`)."""
+        from roplay.runtime.navigation import own_goto
         from roplay.runtime.navigation.arrive import DIRECT, arrive_mode
 
+        if own_goto.own_on():  # sim2-ownnav (ROPLAY_NAV_OWN=1, off): our planner + 3-D map, no normal_navi
+            return own_goto.go_to(self, tuple(goal), cancel, place)  # type: ignore[arg-type]
         if arrive_mode() != DIRECT:
             return self.arrive_at(tuple(goal), cancel, place)  # type: ignore[arg-type]
         r = self.navigate_to(goal, cancel)
@@ -226,8 +230,8 @@ class GoToMixin:
                 tid_now, st, _ = self._task()
                 if st not in g2base.TERMINAL:
                     self._cancel(tid_now)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as swx:  # noqa: BLE001
+                swallowed("nav goto: cancel the vendor task after an abort", swx, logger="roplay.nav", every_s=0, error=True)
             raise
 
     def _ahead(self, dist: Optional[float]) -> Optional[Tuple[float, float]]:

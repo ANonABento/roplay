@@ -490,6 +490,41 @@ def filter_run(run: Path, live: dict, res: dict, cov: str = "live", kind: str = 
     return {"rows": rows, "contact": contact, "flights_crossing": len(cross), "ff_ms": ff_ms}
 
 
+def export_flights(run: Path, live: dict, res: dict) -> dict:
+    """(12-22 pp-predict) the in-play flights toward the robot that cross the paddle plane, for
+    scripts/pp_predict_eval.py: per chain its truth pieces (fit2 p0 / v0 / t_ref, start stamp, hit or bounce) and its
+    crossing; per live sighting the chain it matched (None: not on an in-play truth frame)."""
+    import pp_truth_label as T
+
+    fit = json.loads((T.OUT / run.name / "fit2.json").read_text())
+    pieces = play_pieces(run)
+    chains = {}
+    for k, o in pieces.items():
+        if o["kind"] != "in_play" or o.get("chain") != k:
+            continue
+        c = truth_crossing(run, pieces, k)
+        if c is None or c[0] <= o["t0"]:
+            continue
+        ks = sorted([j for j, q in pieces.items() if q.get("chain") == k], key=lambda j: pieces[j]["i0"])
+        chains[k] = {"t_cross": c[0], "P_cross": np.asarray(c[1]).tolist(), "hit": bool(o.get("hit")),
+                     "pieces": [{"k": j, "t0": pieces[j]["t0"], "i0": pieces[j]["i0"], "i1": pieces[j]["i1"],
+                                 "hit": bool(pieces[j].get("hit")), "p0": fit["segments"][j]["p0"],
+                                 "v0": fit["segments"][j]["v0"], "t_ref": fit["segments"][j]["t_ref"],
+                                 "P0": pieces[j].get("P0"), "V0": pieces[j].get("V0")} for j in ks]}
+    by_i = {r["i"]: r for r in res["rows"]}
+    on = []
+    for i, lv in enumerate(live["live"]):
+        r = by_i.get(i)
+        ch = pieces.get(r.get("seg"), {}).get("chain") if r and r.get("play") == "in_play" and r.get("match") else None
+        on.append(ch if lv is not None and ch in chains else None)
+    rig, Th = T.geometry(run)
+    return {"run": run.name, "chains": {str(k): v for k, v in chains.items()}, "chain_of": on,
+            "truth_P": {str(i): p for i, p in res["_P"].items()},
+            "play": [r.get("play") if r.get("state") == "visible" and (r.get("conf") or 0) >= 0.5 else None
+                     for r in res["rows"]],
+            "T_cam": np.asarray(T.Cams(rig, Th).T_cam[0], float).tolist()}
+
+
 def summarise_filter(fr: List[dict]) -> dict:
     rows = [r for x in fr for r in x["rows"]]
     con = [c for x in fr for c in x["contact"]]
@@ -749,6 +784,8 @@ def main(argv=None) -> int:
                     "hands it), 'honest' (stereo.honest_cov_cam: ROPLAY_BALL_HONEST_COV's) or "
                     "'px:<disparity px>,<lateral px>' (filter_run)")
     ap.add_argument("--filter", default="ekf", help="the planner's ball filter for the filter rows (make_filter)")
+    ap.add_argument("--export-flights", default=None, help="(pp-predict) write the in-play flights + the live sightings' "
+                    "chains here (export_flights; for scripts/pp_predict_eval.py) and stop")
     ap.add_argument("--samjobs", action="store_true", help="append SAM crop jobs for live sightings no SAM crop covers "
                     "(then scripts/pp_truth_sam.py <PP_TRUTH>/<run>, and score again)")
     a = ap.parse_args(argv)
@@ -781,6 +818,13 @@ def main(argv=None) -> int:
                 (cache / f"{lv['run']}.json").write_text(json.dumps(lv))
                 print(f"live {lv['run']}: {sum(x is not None for x in lv['live'])} sightings", flush=True)
     results = [score_run(r, json.loads((cache / f"{r.name}.json").read_text()), a.min_conf) for r in runs]
+    if a.export_flights:
+        ex = {"variant": a.variant, "truth_dir": str(T.OUT), "cache": str(cache),
+              "runs": [export_flights(r, json.loads((cache / f"{r.name}.json").read_text()), res)
+                       for r, res in zip(runs, results)]}
+        Path(a.export_flights).write_text(json.dumps(ex, default=float))
+        print(f"exported {sum(len(x['chains']) for x in ex['runs'])} flights -> {a.export_flights}")
+        return 0
     if a.samjobs:
         for r, res in zip(runs, results):
             print(f"{r.name}: {add_samjobs(r, res['uncovered'])} new SAM crop jobs for unchecked live sightings")

@@ -1,0 +1,238 @@
+{
+ "base": "spin:seg=1,real=/private/tmp/claude-501/s/651001242179/scratchpad/ppp/fit2/real_prior_all.json",
+ "cues": 16,
+ "by_k": {
+  "1": {
+   "base": {
+    "n": 6,
+    "flights": 5,
+    "no_crossing": 4,
+    "p50_cm": 98.9,
+    "p90_cm": 118.0,
+    "mean_cm": 98.9,
+    "share_10cm": 0.0,
+    "dt_p50_ms": 670.6
+   },
+   "cue": {
+    "n": 6,
+    "flights": 5,
+    "no_crossing": 4,
+    "p50_cm": 70.8,
+    "p90_cm": 74.9,
+    "mean_cm": 70.8,
+    "share_10cm": 0.0,
+    "dt_p50_ms": 980.0
+   },
+   "paired": {
+    "flights": 5,
+    "diff_cm": 0.0,
+    "se_cm": 0.0,
+    "better": 0,
+    "worse": 0
+   }
+  },
+  "2": {
+   "base": {
+    "n": 8,
+    "flights": 6,
+    "no_crossing": 3,
+    "p50_cm": 48.5,
+    "p90_cm": 114.4,
+    "mean_cm": 63.9,
+    "share_10cm": 0.0,
+    "dt_p50_ms": 284.6
+   },
+   "cue": {
+    "n": 8,
+    "flights": 6,
+    "no_crossing": 6,
+    "p50_cm": 63.0,
+    "p90_cm": 89.6,
+    "mean_cm": 63.0,
+    "share_10cm": 0.0,
+    "dt_p50_ms": 670.0
+   },
+   "paired": {
+    "flights": 6,
+    "diff_cm": 4.76,
+    "se_cm": 5.79,
+    "better": 1,
+    "worse": 1
+   }
+  },
+  "3": {
+   "base": {
+    "n": 4,
+    "flights": 4,
+    "no_crossing": 1,
+    "p50_cm": 34.3,
+    "p90_cm": 69.9,
+    "mean_cm": 41.3,
+    "share_10cm": 0.0,
+    "dt_p50_ms": 108.9
+   },
+   "cue": {
+    "n": 4,
+    "flights": 4,
+    "no_crossing": 2,
+    "p50_cm": 23.5,
+    "p90_cm": 32.2,
+    "mean_cm": 23.5,
+    "share_10cm": 0.0,
+    "dt_p50_ms": 88.7
+   },
+   "paired": {
+    "flights": 4,
+    "diff_cm": 0.51,
+    "se_cm": 0.51,
+    "better": 0,
+    "worse": 1
+   }
+  },
+  "4": {
+   "base": {
+    "n": 5,
+    "flights": 3,
+    "no_crossing": 2,
+    "p50_cm": 23.3,
+    "p90_cm": 27.3,
+    "mean_cm": 19.6,
+    "share_10cm": 0.333,
+    "dt_p50_ms": 38.3
+   },
+   "cue": {
+    "n": 5,
+    "flights": 3,
+    "no_crossing": 2,
+    "p50_cm": 31.6,
+    "p90_cm": 35.5,
+    "mean_cm": 25.1,
+    "share_10cm": 0.333,
+    "dt_p50_ms": 140.7
+   },
+   "paired": {
+    "flights": 3,
+    "diff_cm": 2.76,
+    "se_cm": 2.76,
+    "better": 0,
+    "worse": 1
+   }
+  },
+  "5": {
+   "base": {
+    "n": 8,
+    "flights": 7,
+    "no_crossing": 2,
+    "p50_cm": 27.5,
+    "p90_cm": 44.0,
+    "mean_cm": 27.0,
+    "share_10cm": 0.167,
+    "dt_p50_ms": 59.6
+   },
+   "cue": {
+    "n": 8,
+    "flights": 7,
+    "no_crossing": 2,
+    "p50_cm": 29.5,
+    "p90_cm": 44.0,
+    "mean_cm": 28.9,
+    "share_10cm": 0.0,
+    "dt_p50_ms": 100.6
+   },
+   "paired": {
+    "flights": 7,
+    "diff_cm": 1.62,
+    "se_cm": 1.1,
+    "better": 0,
+    "worse": 2
+   }
+  },
+  "6": {
+   "base": {
+    "n": 7,
+    "flights": 5,
+    "no_crossing": 3,
+    "p50_cm": 15.4,
+    "p90_cm": 20.5,
+    "mean_cm": 16.1,
+    "share_10cm": 0.0,
+    "dt_p50_ms": 93.1
+   },
+   "cue": {
+    "n": 7,
+    "flights": 5,
+    "no_crossing": 3,
+    "p50_cm": 15.4,
+    "p90_cm": 16.9,
+    "mean_cm": 14.8,
+    "share_10cm": 0.0,
+    "dt_p50_ms": 93.1
+   },
+   "paired": {
+    "flights": 5,
+    "diff_cm": -1.02,
+    "se_cm": 1.02,
+    "better": 1,
+    "worse": 0
+   }
+  },
+  "7": {
+   "base": {
+    "n": 8,
+    "flights": 7,
+    "no_crossing": 2,
+    "p50_cm": 20.6,
+    "p90_cm": 40.2,
+    "mean_cm": 23.2,
+    "share_10cm": 0.333,
+    "dt_p50_ms": 85.8
+   },
+   "cue": {
+    "n": 8,
+    "flights": 7,
+    "no_crossing": 2,
+    "p50_cm": 15.3,
+    "p90_cm": 40.2,
+    "mean_cm": 21.5,
+    "share_10cm": 0.333,
+    "dt_p50_ms": 85.8
+   },
+   "paired": {
+    "flights": 7,
+    "diff_cm": -1.51,
+    "se_cm": 1.51,
+    "better": 1,
+    "worse": 0
+   }
+  },
+  "8": {
+   "base": {
+    "n": 6,
+    "flights": 4,
+    "no_crossing": 3,
+    "p50_cm": 44.4,
+    "p90_cm": 49.0,
+    "mean_cm": 43.6,
+    "share_10cm": 0.0,
+    "dt_p50_ms": 37.7
+   },
+   "cue": {
+    "n": 6,
+    "flights": 4,
+    "no_crossing": 3,
+    "p50_cm": 44.4,
+    "p90_cm": 49.0,
+    "mean_cm": 43.6,
+    "share_10cm": 0.0,
+    "dt_p50_ms": 37.7
+   },
+   "paired": {
+    "flights": 4,
+    "diff_cm": 0.0,
+    "se_cm": 0.0,
+    "better": 0,
+    "worse": 0
+   }
+  }
+ }
+}

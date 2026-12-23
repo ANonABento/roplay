@@ -73,6 +73,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import yaml
+from roplay.runtime.g2.swallowed import swallowed
 
 REPO = Path(__file__).resolve().parents[3]
 CONFIG = REPO / "configs" / "gestures" / "robot_play.yaml"
@@ -715,8 +716,8 @@ class Progress:
                 self.sink({"gesture": self.plan.gesture, "k": int(self.k), "n": len(self.plan.q),
                            "t_plan": round(self.k * self.plan.dt, 3), "duration_s": round(self.plan.duration_s, 2),
                            "state": self.state, "at": time.time()})
-            except Exception:  # noqa: BLE001 -- the console's view is never a reason to stop
-                pass
+            except Exception as swx:  # noqa: BLE001 -- the console's view is never a reason to stop
+                swallowed("gesture: progress to the console", swx)
 
 
 def _gate_of(robot):
@@ -1129,8 +1130,8 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                     tripped()
                 except ContactTrip as ct:
                     raise ct from e
-                except Exception:  # noqa: BLE001 -- unread: the original reason stands
-                    pass
+                except Exception as swx:  # noqa: BLE001 -- unread: the original reason stands
+                    swallowed("gesture: contact-trip read after a failed play", swx)
             raise
         prog.k = len(plan.q) - 1
         if (pre := rec.get("preempted")) is not None:
@@ -1143,8 +1144,8 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
     except ContactTrip as e:  # the vendor's contact detection stopped the arm: our gate to STOP (latched), a person looks
         try:
             gate.stop(f"contact: {e}"[:200])
-        except Exception:  # noqa: BLE001 -- the record still says it
-            pass
+        except Exception as swx:  # noqa: BLE001 -- the record still says it
+            swallowed("gesture: latch STOP after a contact trip", swx, every_s=0, error=True)
         rec["contact"] = e.trip
         prog.state = "stopped"
         prog.tell(force=True)
@@ -1155,8 +1156,8 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                     robot.release()  # (as RealG2 on a STOP: the stream ends, the mover lock goes; nothing restarts)
                 else:
                     robot.end_servo()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as swx:  # noqa: BLE001
+            swallowed("gesture: release the arm after a contact trip", swx, every_s=0)
     except gate.MotionStopped as e:  # STOP, a lost dead-man (the gate latches STOP), another mover
         prog.state = "stopped"
         prog.tell(force=True)
@@ -1187,13 +1188,13 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
         try:
             with gdk_lock:
                 robot.end_servo()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as swx:  # noqa: BLE001
+            swallowed("gesture: end_servo", swx)
         if vendor:
             try:
                 robot.use_vendor_limits(None)  # (the session's own caps again for whatever moves next)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as swx:  # noqa: BLE001
+                swallowed("gesture: back to the session caps (use_vendor_limits)", swx, every_s=0)
     out["tracking"] = recorder.summary(parts)
     out["frames"] = recorder.frames()
     if hasattr(robot, "receipt_now"):
