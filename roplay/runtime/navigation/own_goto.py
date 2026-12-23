@@ -44,6 +44,7 @@ STUCK_S = 8.0  # s with no free rollout / no way on before the leg ends blocked
 HELD_S = 10.0  # s held by our watch before the leg ends blocked (the person-in-the-way wait: real_nav.WATCH_HOLD_S)
 NEAR_DONE = 1.0  # m: a leg blocked this near the place goes on with the final approach (arrive.APPROACH_MAX 1.05)
 LEAD_BACK = 0.45  # m: our leg ends this far straight back from the place (the corners' turning circle 0.52 m + 0.4 m)
+NARROW_CLEAR = 0.08  # m from the footprint to anything: a passage (the squeeze's watch and crawl)
 MARK_R_HELD = 0.08  # m: each held point's mark (the watch's points are the thing's near face)
 LEG_SPEED_S = 3.0  # s per metre of straight line, + START_S: the leg's time limit (go_around's rule)
 
@@ -80,6 +81,7 @@ class OwnStep:
         self.core, self.fol = self, self  # (the loop's _replan_room asks core.fol.straight_left)
         self.plan_ms: List[float] = []
         self.npts: dict = {}
+        self.narrow = False
         self.map_ms: List[float] = []
 
     # --- the loop's hooks ------------------------------------------------------------------------------------------
@@ -173,9 +175,38 @@ class OwnStep:
                                 why=f"held by our watch {HELD_S:.0f} s ({watch.distance} m ahead)", left=dg)
         else:
             self.held_since = None
+        v = self._narrow(f, pose, v)
         self.w_cmd = w
         turn = w * 1.0 if abs(v) < 1e-3 or watch.stop else 0.0  # (on the spot: the driver's turn guard looks at it)
         return DriveCmd(v, w, why, turn=turn, left=dg)
+
+    def _narrow(self, f: P.Field, pose: Pose, v: float) -> float:
+        """In a passage (the footprint within NARROW_CLEAR of something, a door): the squeeze's watch -- side margin
+        smooth.SQUEEZE_SIDE, the tight stop band -- and its crawl (SQUEEZE_V), as nav-doorway argued them safe; the
+        default watch everywhere else. The 5 cm side margin alone holds a 0.80 m door at the jamb (the first door run)."""
+        from roplay.runtime.navigation import smooth
+        from roplay.runtime.navigation import watch as wmod
+
+        g = self.d.guard
+        if g is None:
+            return v
+        narrow = self.ctl.clear_here(f, pose) < NARROW_CLEAR
+        w = g.watch
+        if narrow != self.narrow:
+            self.narrow = narrow
+            w.side_margin = smooth.SQUEEZE_SIDE if narrow else wmod.SIDE_MARGIN
+            w.stop_band = smooth.tight_stopping_distance if narrow else wmod.stopping_distance
+            self._note(f"own: {'narrow passage: the squeeze watch, crawling' if narrow else 'out of the passage'}")
+        return min(v, smooth.SQUEEZE_V) if narrow else v
+
+    def restore(self) -> None:
+        """The default watch back (the leg ended)."""
+        from roplay.runtime.navigation import watch as wmod
+
+        if self.narrow and self.d.guard is not None:
+            self.d.guard.watch.side_margin = wmod.SIDE_MARGIN
+            self.d.guard.watch.stop_band = wmod.stopping_distance
+        self.narrow = False
 
     def _mark_held(self, t: float, pose: Pose, watch) -> bool:
         """Our watch held the base on something: put what held it (its points, base frame) into the costmap as marks
@@ -247,6 +278,8 @@ def own_leg(d: "RealNavDriver", goal: Pose, cancel: threading.Event) -> NavResul
         d._note(f"own leg {r.status}: {r.why}")
         return r
     finally:
+        if step is not None:
+            step.restore()
         speeds = d.poses.end_drive()
         if r is not None:
             r.speeds = speeds
