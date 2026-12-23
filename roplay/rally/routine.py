@@ -207,28 +207,21 @@ class Rally:
         return dict(zip(self.names, self.robot.commanded_positions(self.names)))
 
     def glide(self, path: List[Dict[str, float]]) -> None:
-        """One min-jerk sweep through joint waypoints (piecewise straight in joint space), peak
-        joint speed <= the cap; the person check every tick. Raises Interrupted (reflex / person):
+        """A sweep through joint waypoints (piecewise straight in joint space), peak joint speed <= the
+        cap, acceleration bounded through the corners (glide_profile); the person check every tick. Raises Interrupted (reflex / person):
         the arm then holds where it is. With a two-cap governor on the robot (roplay.robot.speed_cap)
         the sweep is planned at self.vel and played on the cap of each tick: same path, slower when
         the cap drops. At NEAR's link-point speed (speed_caps.near_link_speed_m_s) the same way: played
         no faster than every link point allows, on its path."""
+        from roplay.rally import glide_profile
+
         nodes = [self._q_cmd()] + list(path)
         seg = [max(abs(b[n] - a[n]) for n in self.names) for a, b in zip(nodes, nodes[1:])]
-        total = sum(seg)
-        if total < 1e-6:
+        if sum(seg) < 1e-6:
             return
-        dur = max(0.3, 1.875 * total / (self.vel * 0.95))  # min-jerk peaks at 1.875x the mean speed
-        steps = max(1, math.ceil(dur * self.rate))
-        cum = np.concatenate([[0.0], np.cumsum(seg)])
-        samples = []
-        for k in range(1, steps + 1):
-            u = k / steps
-            d = total * u * u * u * (10 - 15 * u + 6 * u * u)
-            i = min(int(np.searchsorted(cum, d, side="right")) - 1, len(seg) - 1)
-            a = 0.0 if seg[i] < 1e-9 else (d - cum[i]) / seg[i]
-            q0, q1 = nodes[i], nodes[i + 1]
-            samples.append({j: q0[j] + a * (q1[j] - q0[j]) for j in self.names})
+        # 12-22 (pp-robotpath2): on the same legs, acceleration-bounded through each corner (glide_profile; the
+        # min-jerk sweep with ROPLAY_GLIDE_PROFILE=minjerk)
+        samples = glide_profile.samples(nodes, self.names, self.vel, self.rate)
         gov = getattr(self.robot, "speed_cap", None)
         rt = None
         if gov is not None or current_link_limit(self.robot):

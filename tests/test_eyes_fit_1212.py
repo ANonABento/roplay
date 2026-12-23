@@ -41,7 +41,7 @@ def _rays(uv):
 def _view():
     T = np.eye(4)
     T[:3, :3], T[:3, 3] = RCW.T, EYE
-    return SimpleNamespace(T_color=T, color_uv=_uv, pixel_rays=_rays)
+    return SimpleNamespace(T_color=T, color_uv=_uv, pixel_rays=_rays, work_surface=None)  # None: a level table
 
 
 def _mask(p, shape=(480, 640), grow=1):

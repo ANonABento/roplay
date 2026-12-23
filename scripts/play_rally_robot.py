@@ -42,6 +42,11 @@ SAFE_ABORTS = ("voice_stop_word", "person_in_reach", "person_near")  # a point c
 # 12-16: on the robot the ball tracker and the person watch run in their own processes (roplay.rally.sense_procs: no
 # GIL shared with the control loop or each other; small results over a pipe). ROPLAY_SENSE_PROCS=0: the 12-15 threads
 SENSE_PROCS = os.environ.get("ROPLAY_SENSE_PROCS", "1") != "0"
+# what the sensor processes open, as ("module:function", kwargs) (12-22, pp-robotpath2): the robot's GDK readers. A
+# spawned child imports these by name, so a test points them at stand-ins (tests/test_rally_morning_fake_thor.py)
+WATCH_SENSORS = ("roplay.rally.sense_procs:gdk_sensors", {})
+STEREO_SOURCE = ("roplay.rally.sense_procs:gdk_stereo", {})
+STEREO_TRACKER = None  # None: StereoTracker; else ("module:function", kwargs) built as it is (tests)
 # 12-18 (pp9-bounce): learn the table bounce's restitution and the residual ball height from the session's own bounces
 # (roplay.rally.bounce_learn); ROPLAY_BOUNCE_LEARN=0: off
 BOUNCE_LEARN = os.environ.get("ROPLAY_BOUNCE_LEARN", "1") != "0"
@@ -261,10 +266,11 @@ class Rig:
         if SENSE_PROCS:  # its own process, opening its own GDK camera (roplay.rally.sense_procs)
             from roplay.rally.sense_procs import TrackerProc
 
-            tp = TrackerProc({"calib": calib, "T_head": head_pose_table(joints, table).tolist(),
-                              "source": "roplay.rally.sense_procs:gdk_stereo",
-                              "source_kw": {"record_dir": str(record_dir) if record_dir else None}},
-                             now=lambda: self.now())  # StereoTracker's defaults: both JPEGs decode at once (pp6)
+            spec = {"calib": calib, "T_head": head_pose_table(joints, table).tolist(), "source": STEREO_SOURCE[0],
+                    "source_kw": {**STEREO_SOURCE[1], "record_dir": str(record_dir) if record_dir else None}}
+            if STEREO_TRACKER is not None:
+                spec.update(tracker=STEREO_TRACKER[0], tracker_kw=dict(STEREO_TRACKER[1]))
+            tp = TrackerProc(spec, now=lambda: self.now())  # StereoTracker's defaults: both JPEGs decode at once (pp6)
             return tp, tp  # the tracker (poll, seen, proc_ms) and the source (start, stop, pairs, unpaired, errors)
         rig = StereoRig.from_calib(calib)
         tracker = StereoTracker(rig, head_pose_table(joints, table), transport_s=0.0)
@@ -393,7 +399,8 @@ def person_watch(rig: Rig, gate, table, kin, joints_fn, lines: "dict | None" = N
         # learns the empty-scene mask from its own frames before it reports ready (spec capture_s)
         from roplay.rally.sense_procs import WatchProc
 
-        wp = WatchProc({"sensors": "roplay.rally.sense_procs:gdk_sensors", "table": (table.R.tolist(), table.t.tolist()),
+        wp = WatchProc({"sensors": WATCH_SENSORS[0], "sensors_kw": dict(WATCH_SENSORS[1]),
+                        "table": (table.R.tolist(), table.t.tolist()),
                         "keep_s": WATCH_KEEP_S, "sources": list(sources), "capture_s": secs},
                        gate.shoulder_table, now=lambda: rig.now())
         wp.start()
@@ -1422,6 +1429,17 @@ def cmd_glide(a) -> int:
     return report(d, lines, {"log": log, "min_net_clear_m": clear["net"], "sense_errors": sense.errors[:10]})
 
 
+def sense_restarts(watch, src) -> dict:
+    """The sensor processes' restarts this stage (roplay.rally.sense_restart): the watch's per child, the tracker's."""
+    out = {}
+    if hasattr(watch, "restart_summary"):
+        out["watch"] = watch.restart_summary()
+    r = getattr(src, "restarts", None)
+    if hasattr(r, "summary"):
+        out["tracker"] = r.summary()
+    return out
+
+
 def wait_clear(rig, watch, sense, reach: float, timeout: float = 30.0) -> bool:
     """Until no person point is within reach (the arm doesn't move meanwhile)."""
     t_end = rig.now() + timeout
@@ -2090,7 +2108,7 @@ def cmd_play(a) -> int:
     extra = {"points": rows, "config": cfg, "cap": a.cap, "link_limit_m_s": lv, "operator_only": op,
              "planner_stats": dict(lc.stats), "rally_plan_stats": dict(getattr(rally, "plan_stats", {}) or {}),
              "plan_ms": timer.summary(), "plan_jobs": worker.stats.summary(), "plog_tick_ms_p99": round(float(np.percentile(tick_ms, 99)), 3) if tick_ms else None,
-             "sense_errors": sense.errors[:10], "ended": ended,
+             "sense_errors": sense.errors[:10], "sense_restarts": sense_restarts(watch, src), "ended": ended,
              "vendor_trip_watch": getattr(getattr(rig.arm, "guard", None), "summary", lambda: None)()}
     if mode == "shadow":
         lines["shadow_swings"] = line(f"{len(swung)}/{len(rows)}", f">= {PLAY_PASS['shadow_swings']} strokes swung",

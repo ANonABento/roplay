@@ -1,0 +1,13 @@
+{
+ "set": "test_v1",
+ "generator": "73eec2af2af0",
+ "repeats": 3,
+ "clock": "lockstep",
+ "code": "sim2-infra2 7817831c (nav code = g2-runtime 2605b2a1)",
+ "split": "test_v1 jobs[0::2] on the Spark (2 workers), jobs[1::2] on the desktop rlwrld-8 (2 workers): compare like for like, rows differ across hosts (Spark vs desktop: 324/645 goto/doorway rows identical)",
+ "throughput": {
+  "spark_episodes_per_h_2w": 437.5,
+  "desktop_episodes_per_h_2w": 541.7
+ },
+ "episodes": 1692
+}
