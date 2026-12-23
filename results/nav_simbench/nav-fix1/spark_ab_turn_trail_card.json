@@ -1,0 +1,9803 @@
+{
+ "buckets": {
+  "all": {
+   "n": 585,
+   "ran": 550,
+   "errors": 9,
+   "success": 0.2945,
+   "contacts": 45,
+   "runovers": 9,
+   "path_m": 781.22,
+   "phantom_stops": 21,
+   "phantom_per_50m": 1.3441,
+   "wiggles_per_m": 0.4402,
+   "following": 0.5789,
+   "false_hold": 67.0,
+   "min_clear": -1.0,
+   "spl": 0.3504,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "brake=0.5": {
+   "n": 585,
+   "ran": 550,
+   "errors": 9,
+   "success": 0.2945,
+   "contacts": 45,
+   "runovers": 9,
+   "path_m": 781.22,
+   "phantom_stops": 21,
+   "phantom_per_50m": 1.3441,
+   "wiggles_per_m": 0.4402,
+   "following": 0.5789,
+   "false_hold": 67.0,
+   "min_clear": -1.0,
+   "spl": 0.3504,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "brake=0.5|task=doorway": {
+   "n": 14,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.76,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.447,
+   "false_hold": 9.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "brake=0.5|task=doorway/tight": {
+   "n": 15,
+   "ran": 12,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 15.65,
+   "phantom_stops": 6,
+   "phantom_per_50m": 19.1693,
+   "wiggles_per_m": 0.1547,
+   "false_hold": 6.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "brake=0.5|task=explore": {
+   "n": 11,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "brake=0.5|task=explore_go": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "brake=0.5|task=follow": {
+   "n": 69,
+   "ran": 63,
+   "errors": 3,
+   "success": 0.2698,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 103.05,
+   "phantom_stops": 9,
+   "phantom_per_50m": 4.3668,
+   "wiggles_per_m": 1.49,
+   "following": 0.4619,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "brake=0.5|task=follow_to_table": {
+   "n": 20,
+   "ran": 20,
+   "errors": 0,
+   "success": 0.35,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9473,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "brake=0.5|task=giveway": {
+   "n": 43,
+   "ran": 35,
+   "errors": 3,
+   "success": 0.4571,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 94.21,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2185,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "brake=0.5|task=goto": {
+   "n": 402,
+   "ran": 399,
+   "errors": 3,
+   "success": 0.2907,
+   "contacts": 44,
+   "runovers": 9,
+   "path_m": 562.02,
+   "phantom_stops": 6,
+   "phantom_per_50m": 0.5338,
+   "wiggles_per_m": 0.2358,
+   "false_hold": 52.0,
+   "min_clear": -1.0,
+   "spl": 0.3517,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "cancel_brake=none": {
+   "n": 585,
+   "ran": 550,
+   "errors": 9,
+   "success": 0.2945,
+   "contacts": 45,
+   "runovers": 9,
+   "path_m": 781.22,
+   "phantom_stops": 21,
+   "phantom_per_50m": 1.3441,
+   "wiggles_per_m": 0.4402,
+   "following": 0.5789,
+   "false_hold": 67.0,
+   "min_clear": -1.0,
+   "spl": 0.3504,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "cancel_brake=none|task=doorway": {
+   "n": 14,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.76,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.447,
+   "false_hold": 9.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "cancel_brake=none|task=doorway/tight": {
+   "n": 15,
+   "ran": 12,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 15.65,
+   "phantom_stops": 6,
+   "phantom_per_50m": 19.1693,
+   "wiggles_per_m": 0.1547,
+   "false_hold": 6.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "cancel_brake=none|task=explore": {
+   "n": 11,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "cancel_brake=none|task=explore_go": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "cancel_brake=none|task=follow": {
+   "n": 69,
+   "ran": 63,
+   "errors": 3,
+   "success": 0.2698,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 103.05,
+   "phantom_stops": 9,
+   "phantom_per_50m": 4.3668,
+   "wiggles_per_m": 1.49,
+   "following": 0.4619,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "cancel_brake=none|task=follow_to_table": {
+   "n": 20,
+   "ran": 20,
+   "errors": 0,
+   "success": 0.35,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9473,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "cancel_brake=none|task=giveway": {
+   "n": 43,
+   "ran": 35,
+   "errors": 3,
+   "success": 0.4571,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 94.21,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2185,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "cancel_brake=none|task=goto": {
+   "n": 402,
+   "ran": 399,
+   "errors": 3,
+   "success": 0.2907,
+   "contacts": 44,
+   "runovers": 9,
+   "path_m": 562.02,
+   "phantom_stops": 6,
+   "phantom_per_50m": 0.5338,
+   "wiggles_per_m": 0.2358,
+   "false_hold": 52.0,
+   "min_clear": -1.0,
+   "spl": 0.3517,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "clutter=high": {
+   "n": 142,
+   "ran": 136,
+   "errors": 0,
+   "success": 0.2426,
+   "contacts": 16,
+   "runovers": 3,
+   "path_m": 177.41,
+   "phantom_stops": 4,
+   "phantom_per_50m": 1.1273,
+   "wiggles_per_m": 0.329,
+   "following": 0.4776,
+   "false_hold": 21.0,
+   "min_clear": -0.119,
+   "spl": 0.2792,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "clutter=high|task=doorway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.79,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3177,
+   "false_hold": 3.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "clutter=high|task=doorway/tight": {
+   "n": 5,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 3.34,
+   "phantom_stops": 1,
+   "phantom_per_50m": 14.9701,
+   "wiggles_per_m": 0.0828,
+   "false_hold": 3.0,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "clutter=high|task=explore": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "clutter=high|task=explore_go": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "clutter=high|task=follow": {
+   "n": 18,
+   "ran": 16,
+   "errors": 0,
+   "success": 0.3125,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 24.04,
+   "phantom_stops": 2,
+   "phantom_per_50m": 4.1597,
+   "wiggles_per_m": 1.0508,
+   "following": 0.4776,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "clutter=high|task=giveway": {
+   "n": 11,
+   "ran": 9,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 18.02,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0373,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "clutter=high|task=goto": {
+   "n": 102,
+   "ran": 102,
+   "errors": 0,
+   "success": 0.2353,
+   "contacts": 16,
+   "runovers": 3,
+   "path_m": 131.22,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.381,
+   "wiggles_per_m": 0.2146,
+   "false_hold": 15.0,
+   "min_clear": -0.119,
+   "spl": 0.2792,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "clutter=low": {
+   "n": 127,
+   "ran": 125,
+   "errors": 0,
+   "success": 0.304,
+   "contacts": 2,
+   "runovers": 2,
+   "path_m": 236.86,
+   "phantom_stops": 5,
+   "phantom_per_50m": 1.0555,
+   "wiggles_per_m": 0.4699,
+   "following": 0.5073,
+   "false_hold": 19.0,
+   "min_clear": -0.018,
+   "spl": 0.349,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "clutter=low|task=doorway": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.02,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 2.0,
+   "min_clear": 0.186,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "clutter=low|task=doorway/tight": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.07,
+   "phantom_stops": 1,
+   "phantom_per_50m": 24.1546,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "clutter=low|task=explore": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "clutter=low|task=explore_go": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "clutter=low|task=follow": {
+   "n": 16,
+   "ran": 16,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 29.31,
+   "phantom_stops": 2,
+   "phantom_per_50m": 3.4118,
+   "wiggles_per_m": 1.6891,
+   "following": 0.5073,
+   "min_clear": 0.028,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "clutter=low|task=giveway": {
+   "n": 9,
+   "ran": 8,
+   "errors": 0,
+   "success": 0.375,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 29.52,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3917,
+   "min_clear": 0.117,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "clutter=low|task=goto": {
+   "n": 96,
+   "ran": 96,
+   "errors": 0,
+   "success": 0.3125,
+   "contacts": 2,
+   "runovers": 2,
+   "path_m": 175.94,
+   "phantom_stops": 2,
+   "phantom_per_50m": 0.5684,
+   "wiggles_per_m": 0.2234,
+   "false_hold": 16.0,
+   "min_clear": -0.018,
+   "spl": 0.349,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "clutter=mid": {
+   "n": 153,
+   "ran": 143,
+   "errors": 0,
+   "success": 0.2727,
+   "contacts": 23,
+   "runovers": 4,
+   "path_m": 148.75,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.4113,
+   "following": 0.3195,
+   "false_hold": 12.0,
+   "min_clear": -1.0,
+   "spl": 0.3248,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "clutter=mid|task=doorway": {
+   "n": 6,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.34,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 1.0,
+   "false_hold": 2.0,
+   "min_clear": 0.205,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "clutter=mid|task=doorway/tight": {
+   "n": 2,
+   "ran": 1,
+   "errors": 0,
+   "success": 1.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 1.94,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": 0.067,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "clutter=mid|task=explore": {
+   "n": 5,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "clutter=mid|task=explore_go": {
+   "n": 5,
+   "ran": 5,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "clutter=mid|task=follow": {
+   "n": 17,
+   "ran": 17,
+   "errors": 0,
+   "success": 0.2353,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 18.2,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 1.1573,
+   "following": 0.3195,
+   "min_clear": 0.133,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "clutter=mid|task=giveway": {
+   "n": 10,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.6,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 25.12,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3226,
+   "min_clear": 0.053,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "clutter=mid|task=goto": {
+   "n": 108,
+   "ran": 108,
+   "errors": 0,
+   "success": 0.2593,
+   "contacts": 22,
+   "runovers": 4,
+   "path_m": 99.62,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2154,
+   "false_hold": 10.0,
+   "min_clear": -1.0,
+   "spl": 0.33,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "dark=high": {
+   "n": 67,
+   "ran": 67,
+   "errors": 0,
+   "success": 0.2687,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 116.34,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.4298,
+   "wiggles_per_m": 0.4218,
+   "following": 0.3516,
+   "false_hold": 9.0,
+   "min_clear": -0.03,
+   "spl": 0.2926,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "dark=high|task=doorway/tight": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 3.05,
+   "phantom_stops": 1,
+   "phantom_per_50m": 16.3934,
+   "wiggles_per_m": 0.1655,
+   "false_hold": 1.0,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "dark=high|task=follow": {
+   "n": 7,
+   "ran": 7,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 8.99,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 1.8901,
+   "following": 0.3516,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "dark=high|task=giveway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.75,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 11.82,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1245,
+   "min_clear": 0.118,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "dark=high|task=goto": {
+   "n": 54,
+   "ran": 54,
+   "errors": 0,
+   "success": 0.2593,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 92.48,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1961,
+   "false_hold": 8.0,
+   "min_clear": -0.03,
+   "spl": 0.2926,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "dark=low": {
+   "n": 120,
+   "ran": 115,
+   "errors": 0,
+   "success": 0.2522,
+   "contacts": 26,
+   "runovers": 7,
+   "path_m": 126.69,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2891,
+   "following": 0.4627,
+   "false_hold": 13.0,
+   "min_clear": -0.119,
+   "spl": 0.2946,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "dark=low|task=doorway": {
+   "n": 4,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.81,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.6355,
+   "false_hold": 2.0,
+   "min_clear": 0.427,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "dark=low|task=doorway/tight": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.29,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 2.0,
+   "min_clear": 0.125,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "dark=low|task=explore": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "dark=low|task=explore_go": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "dark=low|task=follow": {
+   "n": 14,
+   "ran": 13,
+   "errors": 0,
+   "success": 0.3846,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 14.69,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.6862,
+   "following": 0.4627,
+   "min_clear": 0.144,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "dark=low|task=giveway": {
+   "n": 11,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.4,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 23.73,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2066,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "dark=low|task=goto": {
+   "n": 87,
+   "ran": 87,
+   "errors": 0,
+   "success": 0.2299,
+   "contacts": 26,
+   "runovers": 7,
+   "path_m": 87.17,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2001,
+   "false_hold": 9.0,
+   "min_clear": -0.119,
+   "spl": 0.2946,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "dark=mid": {
+   "n": 235,
+   "ran": 222,
+   "errors": 0,
+   "success": 0.2838,
+   "contacts": 14,
+   "runovers": 2,
+   "path_m": 319.99,
+   "phantom_stops": 8,
+   "phantom_per_50m": 1.25,
+   "wiggles_per_m": 0.4489,
+   "following": 0.4384,
+   "false_hold": 30.0,
+   "min_clear": -1.0,
+   "spl": 0.3359,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "dark=mid|task=doorway": {
+   "n": 8,
+   "ran": 6,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.34,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3333,
+   "false_hold": 5.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "dark=mid|task=doorway/tight": {
+   "n": 5,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.6667,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 4.01,
+   "phantom_stops": 1,
+   "phantom_per_50m": 12.4688,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "dark=mid|task=explore": {
+   "n": 6,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "dark=mid|task=explore_go": {
+   "n": 6,
+   "ran": 6,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "dark=mid|task=follow": {
+   "n": 30,
+   "ran": 29,
+   "errors": 0,
+   "success": 0.2759,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 47.87,
+   "phantom_stops": 4,
+   "phantom_per_50m": 4.178,
+   "wiggles_per_m": 1.4262,
+   "following": 0.4384,
+   "min_clear": 0.028,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "dark=mid|task=giveway": {
+   "n": 15,
+   "ran": 13,
+   "errors": 0,
+   "success": 0.3846,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 37.11,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3178,
+   "min_clear": 0.074,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "dark=mid|task=goto": {
+   "n": 165,
+   "ran": 165,
+   "errors": 0,
+   "success": 0.2909,
+   "contacts": 13,
+   "runovers": 2,
+   "path_m": 227.13,
+   "phantom_stops": 3,
+   "phantom_per_50m": 0.6604,
+   "wiggles_per_m": 0.2332,
+   "false_hold": 24.0,
+   "min_clear": -1.0,
+   "spl": 0.3389,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=carpet": {
+   "n": 88,
+   "ran": 83,
+   "errors": 0,
+   "success": 0.3253,
+   "contacts": 2,
+   "runovers": 0,
+   "path_m": 116.97,
+   "phantom_stops": 5,
+   "phantom_per_50m": 2.1373,
+   "wiggles_per_m": 0.5694,
+   "following": 0.4038,
+   "false_hold": 10.0,
+   "min_clear": -0.076,
+   "spl": 0.4211,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "floor=carpet|task=doorway": {
+   "n": 4,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.0,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 2.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=carpet|task=doorway/tight": {
+   "n": 3,
+   "ran": 3,
+   "errors": 0,
+   "success": 1.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 6.93,
+   "phantom_stops": 2,
+   "phantom_per_50m": 14.43,
+   "wiggles_per_m": 0.1103,
+   "false_hold": 0.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "floor=carpet|task=explore": {
+   "n": 4,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "floor=carpet|task=explore_go": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=carpet|task=follow": {
+   "n": 10,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.2,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 14.28,
+   "phantom_stops": 2,
+   "phantom_per_50m": 7.0028,
+   "wiggles_per_m": 1.9645,
+   "following": 0.4038,
+   "min_clear": 0.124,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "floor=carpet|task=giveway": {
+   "n": 6,
+   "ran": 6,
+   "errors": 0,
+   "success": 0.6667,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 17.24,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2798,
+   "min_clear": 0.107,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=carpet|task=goto": {
+   "n": 57,
+   "ran": 57,
+   "errors": 0,
+   "success": 0.3158,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 74.99,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.6668,
+   "wiggles_per_m": 0.302,
+   "false_hold": 8.0,
+   "min_clear": -0.03,
+   "spl": 0.4343,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor=concrete": {
+   "n": 47,
+   "ran": 45,
+   "errors": 0,
+   "success": 0.3111,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 97.43,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.5395,
+   "following": 0.4126,
+   "false_hold": 10.0,
+   "min_clear": 0.028,
+   "spl": 0.3437,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor=concrete|task=doorway": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "floor=concrete|task=explore": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "floor=concrete|task=explore_go": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "floor=concrete|task=follow": {
+   "n": 7,
+   "ran": 7,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 11.85,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 2.1381,
+   "following": 0.4126,
+   "min_clear": 0.028,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor=concrete|task=giveway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 1.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 14.54,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1398,
+   "min_clear": 0.154,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=concrete|task=goto": {
+   "n": 33,
+   "ran": 33,
+   "errors": 0,
+   "success": 0.303,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 71.04,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.197,
+   "false_hold": 10.0,
+   "min_clear": 0.031,
+   "spl": 0.3437,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=dark": {
+   "n": 41,
+   "ran": 41,
+   "errors": 0,
+   "success": 0.2927,
+   "contacts": 3,
+   "runovers": 0,
+   "path_m": 73.05,
+   "phantom_stops": 2,
+   "phantom_per_50m": 1.3689,
+   "wiggles_per_m": 0.4707,
+   "following": 0.4263,
+   "false_hold": 7.0,
+   "min_clear": -1.0,
+   "spl": 0.3177,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "floor=dark|task=doorway": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.07,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.377,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=dark|task=doorway/tight": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.1,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.1,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=dark|task=follow": {
+   "n": 7,
+   "ran": 7,
+   "errors": 0,
+   "success": 0.1429,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 12.3,
+   "phantom_stops": 1,
+   "phantom_per_50m": 4.065,
+   "wiggles_per_m": 1.3497,
+   "following": 0.4263,
+   "min_clear": 0.046,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "floor=dark|task=giveway": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 7.5,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.5045,
+   "min_clear": 0.138,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor=dark|task=goto": {
+   "n": 30,
+   "ran": 30,
+   "errors": 0,
+   "success": 0.3667,
+   "contacts": 3,
+   "runovers": 0,
+   "path_m": 53.08,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.942,
+   "wiggles_per_m": 0.2412,
+   "false_hold": 5.0,
+   "min_clear": -1.0,
+   "spl": 0.3177,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=glossy": {
+   "n": 96,
+   "ran": 95,
+   "errors": 0,
+   "success": 0.2421,
+   "contacts": 29,
+   "runovers": 6,
+   "path_m": 110.68,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.4518,
+   "wiggles_per_m": 0.2517,
+   "following": 0.6101,
+   "false_hold": 9.0,
+   "min_clear": -0.119,
+   "spl": 0.3221,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=glossy|task=doorway": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.02,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.456,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=glossy|task=doorway/tight": {
+   "n": 2,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.0,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.125,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=glossy|task=follow": {
+   "n": 8,
+   "ran": 8,
+   "errors": 0,
+   "success": 0.625,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 16.17,
+   "phantom_stops": 1,
+   "phantom_per_50m": 3.0921,
+   "wiggles_per_m": 0.7155,
+   "following": 0.6101,
+   "min_clear": 0.127,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "floor=glossy|task=giveway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 11.99,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=glossy|task=goto": {
+   "n": 81,
+   "ran": 81,
+   "errors": 0,
+   "success": 0.2099,
+   "contacts": 29,
+   "runovers": 6,
+   "path_m": 82.5,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2069,
+   "false_hold": 7.0,
+   "min_clear": -0.119,
+   "spl": 0.3221,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=rug": {
+   "n": 22,
+   "ran": 18,
+   "errors": 0,
+   "success": 0.2222,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 21.59,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.4158,
+   "following": 0.5523,
+   "false_hold": 3.0,
+   "min_clear": 0.073,
+   "spl": 0.2964,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor=rug|task=doorway": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "floor=rug|task=doorway/tight": {
+   "n": 2,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.29,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.39,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=rug|task=explore": {
+   "n": 2,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "floor=rug|task=explore_go": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "floor=rug|task=follow": {
+   "n": 3,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 5.38,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 1.067,
+   "following": 0.5523,
+   "min_clear": 0.133,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor=rug|task=giveway": {
+   "n": 3,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 5.62,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.407,
+   "min_clear": 0.074,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor=rug|task=goto": {
+   "n": 9,
+   "ran": 9,
+   "errors": 0,
+   "success": 0.2222,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 10.3,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1134,
+   "false_hold": 2.0,
+   "min_clear": 0.073,
+   "spl": 0.2964,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=tile": {
+   "n": 93,
+   "ran": 89,
+   "errors": 0,
+   "success": 0.2022,
+   "contacts": 4,
+   "runovers": 2,
+   "path_m": 99.8,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2826,
+   "following": 0.4188,
+   "false_hold": 11.0,
+   "min_clear": -0.018,
+   "spl": 0.1905,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=tile|task=doorway": {
+   "n": 4,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 1.06,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 1.0903,
+   "false_hold": 3.0,
+   "min_clear": 0.186,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor=tile|task=doorway/tight": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.03,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=tile|task=follow": {
+   "n": 11,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.4,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 10.41,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.6527,
+   "following": 0.4188,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor=tile|task=giveway": {
+   "n": 8,
+   "ran": 6,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 13.35,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3713,
+   "min_clear": 0.117,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor=tile|task=goto": {
+   "n": 69,
+   "ran": 69,
+   "errors": 0,
+   "success": 0.1739,
+   "contacts": 4,
+   "runovers": 2,
+   "path_m": 74.95,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1309,
+   "false_hold": 7.0,
+   "min_clear": -0.018,
+   "spl": 0.1905,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=wood": {
+   "n": 35,
+   "ran": 33,
+   "errors": 0,
+   "success": 0.3636,
+   "contacts": 3,
+   "runovers": 1,
+   "path_m": 43.5,
+   "phantom_stops": 1,
+   "phantom_per_50m": 1.1494,
+   "wiggles_per_m": 0.3945,
+   "following": 0.1385,
+   "false_hold": 2.0,
+   "min_clear": -0.008,
+   "spl": 0.3673,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "floor=wood|task=follow": {
+   "n": 5,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 1.16,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 1.0,
+   "following": 0.1385,
+   "min_clear": 0.147,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor=wood|task=giveway": {
+   "n": 3,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.42,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "min_clear": 0.053,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor=wood|task=goto": {
+   "n": 27,
+   "ran": 27,
+   "errors": 0,
+   "success": 0.4444,
+   "contacts": 3,
+   "runovers": 1,
+   "path_m": 39.92,
+   "phantom_stops": 1,
+   "phantom_per_50m": 1.2525,
+   "wiggles_per_m": 0.3167,
+   "false_hold": 2.0,
+   "min_clear": -0.008,
+   "spl": 0.3673,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "floor_bumps=no": {
+   "n": 36,
+   "ran": 33,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 50.15,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.5832,
+   "following": 0.5183,
+   "false_hold": 3.0,
+   "min_clear": -0.076,
+   "spl": 0.2721,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor_bumps=no|task=doorway": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.0,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.186,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor_bumps=no|task=doorway/tight": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 1.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 1.94,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": 0.067,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor_bumps=no|task=explore": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "floor_bumps=no|task=explore_go": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor_bumps=no|task=follow": {
+   "n": 4,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.6667,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 7.03,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 2.6653,
+   "following": 0.5183,
+   "min_clear": 0.156,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor_bumps=no|task=giveway": {
+   "n": 4,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 9.94,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.634,
+   "min_clear": 0.118,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor_bumps=no|task=goto": {
+   "n": 24,
+   "ran": 24,
+   "errors": 0,
+   "success": 0.2917,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 27.71,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3098,
+   "false_hold": 2.0,
+   "min_clear": 0.006,
+   "spl": 0.2881,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor_bumps=yes": {
+   "n": 386,
+   "ran": 371,
+   "errors": 0,
+   "success": 0.2668,
+   "contacts": 40,
+   "runovers": 9,
+   "path_m": 512.87,
+   "phantom_stops": 9,
+   "phantom_per_50m": 0.8774,
+   "wiggles_per_m": 0.3843,
+   "following": 0.4268,
+   "false_hold": 49.0,
+   "min_clear": -1.0,
+   "spl": 0.3219,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor_bumps=yes|task=doorway": {
+   "n": 11,
+   "ran": 7,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 1.15,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.4673,
+   "false_hold": 6.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "floor_bumps=yes|task=doorway/tight": {
+   "n": 8,
+   "ran": 6,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 5.41,
+   "phantom_stops": 2,
+   "phantom_per_50m": 18.4843,
+   "wiggles_per_m": 0.0552,
+   "false_hold": 4.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "floor_bumps=yes|task=explore": {
+   "n": 6,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "floor_bumps=yes|task=explore_go": {
+   "n": 6,
+   "ran": 6,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "floor_bumps=yes|task=follow": {
+   "n": 47,
+   "ran": 46,
+   "errors": 0,
+   "success": 0.2391,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 64.52,
+   "phantom_stops": 4,
+   "phantom_per_50m": 3.0998,
+   "wiggles_per_m": 1.2069,
+   "following": 0.4268,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "floor_bumps=yes|task=giveway": {
+   "n": 26,
+   "ran": 24,
+   "errors": 0,
+   "success": 0.4583,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 62.72,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1997,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "floor_bumps=yes|task=goto": {
+   "n": 282,
+   "ran": 282,
+   "errors": 0,
+   "success": 0.266,
+   "contacts": 40,
+   "runovers": 9,
+   "path_m": 379.07,
+   "phantom_stops": 3,
+   "phantom_per_50m": 0.3957,
+   "wiggles_per_m": 0.2093,
+   "false_hold": 39.0,
+   "min_clear": -1.0,
+   "spl": 0.3219,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "glass=no": {
+   "n": 124,
+   "ran": 121,
+   "errors": 0,
+   "success": 0.3306,
+   "contacts": 3,
+   "runovers": 2,
+   "path_m": 195.12,
+   "phantom_stops": 2,
+   "phantom_per_50m": 0.5125,
+   "wiggles_per_m": 0.4821,
+   "following": 0.4577,
+   "false_hold": 13.0,
+   "min_clear": -0.076,
+   "spl": 0.3376,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "glass=no|task=doorway": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.0,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "glass=no|task=doorway/tight": {
+   "n": 3,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.6667,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 3.91,
+   "phantom_stops": 1,
+   "phantom_per_50m": 12.7877,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "glass=no|task=explore": {
+   "n": 2,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "glass=no|task=explore_go": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "glass=no|task=follow": {
+   "n": 16,
+   "ran": 16,
+   "errors": 0,
+   "success": 0.375,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 23.57,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 1.5824,
+   "following": 0.4577,
+   "min_clear": 0.043,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "glass=no|task=giveway": {
+   "n": 9,
+   "ran": 8,
+   "errors": 0,
+   "success": 0.625,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 29.22,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3917,
+   "min_clear": 0.118,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "glass=no|task=goto": {
+   "n": 90,
+   "ran": 90,
+   "errors": 0,
+   "success": 0.3,
+   "contacts": 2,
+   "runovers": 2,
+   "path_m": 134.89,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.3707,
+   "wiggles_per_m": 0.2527,
+   "false_hold": 11.0,
+   "min_clear": -0.018,
+   "spl": 0.3432,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "glass=yes": {
+   "n": 298,
+   "ran": 283,
+   "errors": 0,
+   "success": 0.2473,
+   "contacts": 38,
+   "runovers": 7,
+   "path_m": 367.9,
+   "phantom_stops": 7,
+   "phantom_per_50m": 0.9513,
+   "wiggles_per_m": 0.3658,
+   "following": 0.4202,
+   "false_hold": 39.0,
+   "min_clear": -1.0,
+   "spl": 0.3085,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "glass=yes|task=doorway": {
+   "n": 10,
+   "ran": 6,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 1.15,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.5452,
+   "false_hold": 6.0,
+   "min_clear": 0.172,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "glass=yes|task=doorway/tight": {
+   "n": 6,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 3.44,
+   "phantom_stops": 1,
+   "phantom_per_50m": 14.5349,
+   "wiggles_per_m": 0.0828,
+   "false_hold": 3.0,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "glass=yes|task=explore": {
+   "n": 5,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "glass=yes|task=explore_go": {
+   "n": 5,
+   "ran": 5,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "glass=yes|task=follow": {
+   "n": 35,
+   "ran": 33,
+   "errors": 0,
+   "success": 0.2121,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 47.98,
+   "phantom_stops": 4,
+   "phantom_per_50m": 4.1684,
+   "wiggles_per_m": 1.1574,
+   "following": 0.4202,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "glass=yes|task=giveway": {
+   "n": 21,
+   "ran": 19,
+   "errors": 0,
+   "success": 0.3684,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 43.44,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1875,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "glass=yes|task=goto": {
+   "n": 216,
+   "ran": 216,
+   "errors": 0,
+   "success": 0.2546,
+   "contacts": 38,
+   "runovers": 7,
+   "path_m": 271.89,
+   "phantom_stops": 2,
+   "phantom_per_50m": 0.3678,
+   "wiggles_per_m": 0.2026,
+   "false_hold": 30.0,
+   "min_clear": -1.0,
+   "spl": 0.3085,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "kind=cafe": {
+   "n": 57,
+   "ran": 52,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 7,
+   "runovers": 3,
+   "path_m": 69.95,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3207,
+   "following": 0.2332,
+   "false_hold": 6.0,
+   "min_clear": -0.018,
+   "spl": 0.2261,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "kind=cafe|task=follow": {
+   "n": 7,
+   "ran": 5,
+   "errors": 0,
+   "success": 0.2,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 4.81,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 1.506,
+   "following": 0.2332,
+   "min_clear": 0.157,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "kind=cafe|task=giveway": {
+   "n": 5,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 4.41,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1375,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "kind=cafe|task=goto": {
+   "n": 45,
+   "ran": 45,
+   "errors": 0,
+   "success": 0.2444,
+   "contacts": 7,
+   "runovers": 3,
+   "path_m": 60.73,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1781,
+   "false_hold": 6.0,
+   "min_clear": -0.018,
+   "spl": 0.2261,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "kind=corridor": {
+   "n": 67,
+   "ran": 65,
+   "errors": 0,
+   "success": 0.3231,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 57.85,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.4533,
+   "following": 0.3611,
+   "false_hold": 7.0,
+   "min_clear": -0.076,
+   "spl": 0.6227,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "kind=corridor|task=doorway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.29,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.5,
+   "false_hold": 3.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "kind=corridor|task=doorway/tight": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 1.94,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.067,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "kind=corridor|task=explore": {
+   "n": 2,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "kind=corridor|task=explore_go": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "kind=corridor|task=follow": {
+   "n": 8,
+   "ran": 8,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 5.78,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 1.052,
+   "following": 0.3611,
+   "min_clear": 0.124,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "kind=corridor|task=giveway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 10.82,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "min_clear": 0.107,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "kind=corridor|task=goto": {
+   "n": 45,
+   "ran": 45,
+   "errors": 0,
+   "success": 0.3778,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 35.49,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3531,
+   "false_hold": 3.0,
+   "min_clear": 0.023,
+   "spl": 0.6573,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "kind=lobby": {
+   "n": 62,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.2,
+   "contacts": 14,
+   "runovers": 3,
+   "path_m": 106.18,
+   "phantom_stops": 3,
+   "phantom_per_50m": 1.4127,
+   "wiggles_per_m": 0.4042,
+   "following": 0.5717,
+   "false_hold": 7.0,
+   "min_clear": -1.0,
+   "spl": 0.2466,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "kind=lobby|task=doorway": {
+   "n": 3,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.86,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.6355,
+   "false_hold": 2.0,
+   "min_clear": 0.377,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "kind=lobby|task=doorway/tight": {
+   "n": 2,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.1,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.1,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "kind=lobby|task=follow": {
+   "n": 8,
+   "ran": 8,
+   "errors": 0,
+   "success": 0.375,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 19.78,
+   "phantom_stops": 2,
+   "phantom_per_50m": 5.0556,
+   "wiggles_per_m": 1.2474,
+   "following": 0.5717,
+   "min_clear": 0.127,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "kind=lobby|task=giveway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 11.79,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.4325,
+   "min_clear": 0.127,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "kind=lobby|task=goto": {
+   "n": 45,
+   "ran": 45,
+   "errors": 0,
+   "success": 0.1778,
+   "contacts": 14,
+   "runovers": 3,
+   "path_m": 73.65,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.6789,
+   "wiggles_per_m": 0.1737,
+   "false_hold": 4.0,
+   "min_clear": -1.0,
+   "spl": 0.2466,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "kind=office": {
+   "n": 67,
+   "ran": 65,
+   "errors": 0,
+   "success": 0.2308,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 76.52,
+   "phantom_stops": 3,
+   "phantom_per_50m": 1.9603,
+   "wiggles_per_m": 0.5081,
+   "following": 0.5045,
+   "false_hold": 7.0,
+   "min_clear": -0.03,
+   "spl": 0.2964,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "kind=office|task=doorway": {
+   "n": 3,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.0,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 2.0,
+   "min_clear": 0.177,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "kind=office|task=doorway/tight": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 1.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 3.02,
+   "phantom_stops": 1,
+   "phantom_per_50m": 16.5563,
+   "wiggles_per_m": 0.331,
+   "false_hold": 0.0,
+   "min_clear": 0.084,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "kind=office|task=explore": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "kind=office|task=explore_go": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "kind=office|task=follow": {
+   "n": 8,
+   "ran": 8,
+   "errors": 0,
+   "success": 0.375,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 11.23,
+   "phantom_stops": 1,
+   "phantom_per_50m": 4.4524,
+   "wiggles_per_m": 1.745,
+   "following": 0.5045,
+   "min_clear": 0.13,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "kind=office|task=giveway": {
+   "n": 5,
+   "ran": 5,
+   "errors": 0,
+   "success": 0.4,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 12.44,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0446,
+   "min_clear": 0.053,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "kind=office|task=goto": {
+   "n": 48,
+   "ran": 48,
+   "errors": 0,
+   "success": 0.1875,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 49.83,
+   "phantom_stops": 1,
+   "phantom_per_50m": 1.0034,
+   "wiggles_per_m": 0.2179,
+   "false_hold": 5.0,
+   "min_clear": -0.03,
+   "spl": 0.2964,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "kind=proc2": {
+   "n": 60,
+   "ran": 57,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 13,
+   "runovers": 3,
+   "path_m": 85.32,
+   "phantom_stops": 2,
+   "phantom_per_50m": 1.1721,
+   "wiggles_per_m": 0.6362,
+   "following": 0.4174,
+   "false_hold": 8.0,
+   "min_clear": -0.036,
+   "spl": 0.3551,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "kind=proc2|task=doorway": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "kind=proc2|task=doorway/tight": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.26,
+   "phantom_stops": 1,
+   "phantom_per_50m": 22.1239,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "kind=proc2|task=explore": {
+   "n": 2,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "kind=proc2|task=explore_go": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "kind=proc2|task=follow": {
+   "n": 7,
+   "ran": 7,
+   "errors": 0,
+   "success": 0.1429,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 11.82,
+   "phantom_stops": 1,
+   "phantom_per_50m": 4.2301,
+   "wiggles_per_m": 2.502,
+   "following": 0.4174,
+   "min_clear": 0.028,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "kind=proc2|task=giveway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.75,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 14.18,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.4198,
+   "min_clear": 0.128,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "kind=proc2|task=goto": {
+   "n": 42,
+   "ran": 42,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 13,
+   "runovers": 3,
+   "path_m": 57.06,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2721,
+   "false_hold": 7.0,
+   "min_clear": -0.036,
+   "spl": 0.3551,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "kind=procthor2": {
+   "n": 56,
+   "ran": 52,
+   "errors": 0,
+   "success": 0.3462,
+   "contacts": 2,
+   "runovers": 0,
+   "path_m": 64.42,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.7762,
+   "wiggles_per_m": 0.3093,
+   "following": 0.4195,
+   "false_hold": 8.0,
+   "min_clear": -0.008,
+   "spl": 0.3598,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "kind=procthor2|task=doorway": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "kind=procthor2|task=doorway/tight": {
+   "n": 2,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.03,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "kind=procthor2|task=explore": {
+   "n": 2,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "kind=procthor2|task=explore_go": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "kind=procthor2|task=follow": {
+   "n": 6,
+   "ran": 6,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 6.8,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.6667,
+   "following": 0.4195,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "kind=procthor2|task=giveway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 5.01,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3053,
+   "min_clear": 0.074,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "kind=procthor2|task=goto": {
+   "n": 39,
+   "ran": 39,
+   "errors": 0,
+   "success": 0.3846,
+   "contacts": 2,
+   "runovers": 0,
+   "path_m": 52.58,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.9509,
+   "wiggles_per_m": 0.2487,
+   "false_hold": 7.0,
+   "min_clear": -0.008,
+   "spl": 0.3598,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "kind=warehouse": {
+   "n": 53,
+   "ran": 53,
+   "errors": 0,
+   "success": 0.2264,
+   "contacts": 3,
+   "runovers": 0,
+   "path_m": 102.78,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1984,
+   "following": 0.4409,
+   "false_hold": 9.0,
+   "min_clear": -0.047,
+   "spl": 0.2514,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "kind=warehouse|task=follow": {
+   "n": 7,
+   "ran": 7,
+   "errors": 0,
+   "success": 0.1429,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 11.33,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3019,
+   "following": 0.4409,
+   "min_clear": 0.046,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "kind=warehouse|task=giveway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.75,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 14.01,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.392,
+   "min_clear": 0.147,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "kind=warehouse|task=goto": {
+   "n": 42,
+   "ran": 42,
+   "errors": 0,
+   "success": 0.1905,
+   "contacts": 3,
+   "runovers": 0,
+   "path_m": 77.44,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.15,
+   "false_hold": 9.0,
+   "min_clear": -0.047,
+   "spl": 0.2514,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "latency=<=0.15": {
+   "n": 585,
+   "ran": 550,
+   "errors": 9,
+   "success": 0.2945,
+   "contacts": 45,
+   "runovers": 9,
+   "path_m": 781.22,
+   "phantom_stops": 21,
+   "phantom_per_50m": 1.3441,
+   "wiggles_per_m": 0.4402,
+   "following": 0.5789,
+   "false_hold": 67.0,
+   "min_clear": -1.0,
+   "spl": 0.3504,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "latency=<=0.15|task=doorway": {
+   "n": 14,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.76,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.447,
+   "false_hold": 9.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "latency=<=0.15|task=doorway/tight": {
+   "n": 15,
+   "ran": 12,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 15.65,
+   "phantom_stops": 6,
+   "phantom_per_50m": 19.1693,
+   "wiggles_per_m": 0.1547,
+   "false_hold": 6.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "latency=<=0.15|task=explore": {
+   "n": 11,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "latency=<=0.15|task=explore_go": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "latency=<=0.15|task=follow": {
+   "n": 69,
+   "ran": 63,
+   "errors": 3,
+   "success": 0.2698,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 103.05,
+   "phantom_stops": 9,
+   "phantom_per_50m": 4.3668,
+   "wiggles_per_m": 1.49,
+   "following": 0.4619,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "latency=<=0.15|task=follow_to_table": {
+   "n": 20,
+   "ran": 20,
+   "errors": 0,
+   "success": 0.35,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9473,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "latency=<=0.15|task=giveway": {
+   "n": 43,
+   "ran": 35,
+   "errors": 3,
+   "success": 0.4571,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 94.21,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2185,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "latency=<=0.15|task=goto": {
+   "n": 402,
+   "ran": 399,
+   "errors": 3,
+   "success": 0.2907,
+   "contacts": 44,
+   "runovers": 9,
+   "path_m": 562.02,
+   "phantom_stops": 6,
+   "phantom_per_50m": 0.5338,
+   "wiggles_per_m": 0.2358,
+   "false_hold": 52.0,
+   "min_clear": -1.0,
+   "spl": 0.3517,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "lidar_scale=1": {
+   "n": 585,
+   "ran": 550,
+   "errors": 9,
+   "success": 0.2945,
+   "contacts": 45,
+   "runovers": 9,
+   "path_m": 781.22,
+   "phantom_stops": 21,
+   "phantom_per_50m": 1.3441,
+   "wiggles_per_m": 0.4402,
+   "following": 0.5789,
+   "false_hold": 67.0,
+   "min_clear": -1.0,
+   "spl": 0.3504,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "lidar_scale=1|task=doorway": {
+   "n": 14,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.76,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.447,
+   "false_hold": 9.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "lidar_scale=1|task=doorway/tight": {
+   "n": 15,
+   "ran": 12,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 15.65,
+   "phantom_stops": 6,
+   "phantom_per_50m": 19.1693,
+   "wiggles_per_m": 0.1547,
+   "false_hold": 6.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "lidar_scale=1|task=explore": {
+   "n": 11,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "lidar_scale=1|task=explore_go": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "lidar_scale=1|task=follow": {
+   "n": 69,
+   "ran": 63,
+   "errors": 3,
+   "success": 0.2698,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 103.05,
+   "phantom_stops": 9,
+   "phantom_per_50m": 4.3668,
+   "wiggles_per_m": 1.49,
+   "following": 0.4619,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "lidar_scale=1|task=follow_to_table": {
+   "n": 20,
+   "ran": 20,
+   "errors": 0,
+   "success": 0.35,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9473,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "lidar_scale=1|task=giveway": {
+   "n": 43,
+   "ran": 35,
+   "errors": 3,
+   "success": 0.4571,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 94.21,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2185,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "lidar_scale=1|task=goto": {
+   "n": 402,
+   "ran": 399,
+   "errors": 3,
+   "success": 0.2907,
+   "contacts": 44,
+   "runovers": 9,
+   "path_m": 562.02,
+   "phantom_stops": 6,
+   "phantom_per_50m": 0.5338,
+   "wiggles_per_m": 0.2358,
+   "false_hold": 52.0,
+   "min_clear": -1.0,
+   "spl": 0.3517,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "mirror=no": {
+   "n": 200,
+   "ran": 189,
+   "errors": 0,
+   "success": 0.2857,
+   "contacts": 29,
+   "runovers": 6,
+   "path_m": 237.49,
+   "phantom_stops": 3,
+   "phantom_per_50m": 0.6316,
+   "wiggles_per_m": 0.4289,
+   "following": 0.4618,
+   "false_hold": 18.0,
+   "min_clear": -1.0,
+   "spl": 0.3428,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "mirror=no|task=doorway": {
+   "n": 6,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.88,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.4237,
+   "false_hold": 3.0,
+   "min_clear": 0.377,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "mirror=no|task=doorway/tight": {
+   "n": 4,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.23,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 2.0,
+   "min_clear": 0.067,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "mirror=no|task=explore": {
+   "n": 4,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "mirror=no|task=explore_go": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "mirror=no|task=follow": {
+   "n": 23,
+   "ran": 22,
+   "errors": 0,
+   "success": 0.4091,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 31.95,
+   "phantom_stops": 1,
+   "phantom_per_50m": 1.5649,
+   "wiggles_per_m": 1.2424,
+   "following": 0.4618,
+   "min_clear": 0.043,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "mirror=no|task=giveway": {
+   "n": 15,
+   "ran": 13,
+   "errors": 0,
+   "success": 0.5385,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 33.72,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.382,
+   "min_clear": 0.053,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "mirror=no|task=goto": {
+   "n": 144,
+   "ran": 144,
+   "errors": 0,
+   "success": 0.2569,
+   "contacts": 28,
+   "runovers": 6,
+   "path_m": 165.18,
+   "phantom_stops": 2,
+   "phantom_per_50m": 0.6054,
+   "wiggles_per_m": 0.2522,
+   "false_hold": 13.0,
+   "min_clear": -1.0,
+   "spl": 0.3467,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "mirror=yes": {
+   "n": 222,
+   "ran": 215,
+   "errors": 0,
+   "success": 0.2605,
+   "contacts": 12,
+   "runovers": 3,
+   "path_m": 325.53,
+   "phantom_stops": 6,
+   "phantom_per_50m": 0.9216,
+   "wiggles_per_m": 0.3804,
+   "following": 0.4086,
+   "false_hold": 34.0,
+   "min_clear": -0.036,
+   "spl": 0.2973,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "mirror=yes|task=doorway": {
+   "n": 6,
+   "ran": 5,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.27,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.4,
+   "false_hold": 4.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "mirror=yes|task=doorway/tight": {
+   "n": 5,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 5.12,
+   "phantom_stops": 2,
+   "phantom_per_50m": 19.5312,
+   "wiggles_per_m": 0.0828,
+   "false_hold": 2.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "mirror=yes|task=explore": {
+   "n": 3,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "mirror=yes|task=explore_go": {
+   "n": 3,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "mirror=yes|task=follow": {
+   "n": 28,
+   "ran": 27,
+   "errors": 0,
+   "success": 0.1481,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 39.6,
+   "phantom_stops": 3,
+   "phantom_per_50m": 3.7879,
+   "wiggles_per_m": 1.34,
+   "following": 0.4086,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "mirror=yes|task=giveway": {
+   "n": 15,
+   "ran": 14,
+   "errors": 0,
+   "success": 0.3571,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 38.94,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1236,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "mirror=yes|task=goto": {
+   "n": 162,
+   "ran": 162,
+   "errors": 0,
+   "success": 0.2778,
+   "contacts": 12,
+   "runovers": 3,
+   "path_m": 241.6,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.207,
+   "wiggles_per_m": 0.1909,
+   "false_hold": 28.0,
+   "min_clear": -0.036,
+   "spl": 0.2973,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "narrow=0.72-0.80": {
+   "n": 75,
+   "ran": 73,
+   "errors": 0,
+   "success": 0.2329,
+   "contacts": 10,
+   "runovers": 2,
+   "path_m": 92.39,
+   "phantom_stops": 2,
+   "phantom_per_50m": 1.0824,
+   "wiggles_per_m": 0.4664,
+   "following": 0.3922,
+   "false_hold": 8.0,
+   "min_clear": -1.0,
+   "spl": 0.3363,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "narrow=0.72-0.80|task=doorway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.88,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3177,
+   "false_hold": 4.0,
+   "min_clear": 0.177,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "narrow=0.72-0.80|task=doorway/tight": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.26,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 3.0,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "narrow=0.72-0.80|task=explore": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "narrow=0.72-0.80|task=explore_go": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "narrow=0.72-0.80|task=follow": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.2727,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 14.63,
+   "phantom_stops": 2,
+   "phantom_per_50m": 6.8353,
+   "wiggles_per_m": 1.1455,
+   "following": 0.3922,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "narrow=0.72-0.80|task=giveway": {
+   "n": 9,
+   "ran": 8,
+   "errors": 0,
+   "success": 0.375,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 21.25,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2099,
+   "min_clear": 0.118,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "narrow=0.72-0.80|task=goto": {
+   "n": 45,
+   "ran": 45,
+   "errors": 0,
+   "success": 0.2222,
+   "contacts": 9,
+   "runovers": 2,
+   "path_m": 49.84,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3668,
+   "false_hold": 1.0,
+   "min_clear": -1.0,
+   "spl": 0.3498,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "narrow=0.80-0.90": {
+   "n": 105,
+   "ran": 101,
+   "errors": 0,
+   "success": 0.2277,
+   "contacts": 4,
+   "runovers": 0,
+   "path_m": 136.37,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3601,
+   "following": 0.3311,
+   "false_hold": 15.0,
+   "min_clear": -0.001,
+   "spl": 0.3405,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "narrow=0.80-0.90|task=doorway": {
+   "n": 3,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.27,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 1.0,
+   "false_hold": 1.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "narrow=0.80-0.90|task=doorway/tight": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.1,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.1,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "narrow=0.80-0.90|task=explore": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "narrow=0.80-0.90|task=explore_go": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "narrow=0.80-0.90|task=follow": {
+   "n": 13,
+   "ran": 12,
+   "errors": 0,
+   "success": 0.0833,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 12.73,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 1.1399,
+   "following": 0.3311,
+   "min_clear": 0.043,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "narrow=0.80-0.90|task=giveway": {
+   "n": 8,
+   "ran": 7,
+   "errors": 0,
+   "success": 0.5714,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 22.81,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.224,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "narrow=0.80-0.90|task=goto": {
+   "n": 78,
+   "ran": 78,
+   "errors": 0,
+   "success": 0.2308,
+   "contacts": 4,
+   "runovers": 0,
+   "path_m": 100.46,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1697,
+   "false_hold": 13.0,
+   "min_clear": -0.001,
+   "spl": 0.3405,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "narrow=<0.72": {
+   "n": 46,
+   "ran": 44,
+   "errors": 0,
+   "success": 0.4318,
+   "contacts": 9,
+   "runovers": 5,
+   "path_m": 48.37,
+   "phantom_stops": 1,
+   "phantom_per_50m": 1.0337,
+   "wiggles_per_m": 0.3613,
+   "following": 0.4178,
+   "false_hold": 4.0,
+   "min_clear": -0.119,
+   "spl": 0.327,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "narrow=<0.72|task=follow": {
+   "n": 5,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 5.04,
+   "phantom_stops": 1,
+   "phantom_per_50m": 9.9206,
+   "wiggles_per_m": 1.1442,
+   "following": 0.4178,
+   "min_clear": 0.144,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "narrow=<0.72|task=giveway": {
+   "n": 2,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.34,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "min_clear": 0.077,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "narrow=<0.72|task=goto": {
+   "n": 39,
+   "ran": 39,
+   "errors": 0,
+   "success": 0.4615,
+   "contacts": 9,
+   "runovers": 5,
+   "path_m": 40.99,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2586,
+   "false_hold": 4.0,
+   "min_clear": -0.119,
+   "spl": 0.327,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "narrow=>=0.90": {
+   "n": 7,
+   "ran": 7,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 11.12,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.205,
+   "following": 0.667,
+   "false_hold": 2.0,
+   "min_clear": 0.011,
+   "spl": 0.0,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "narrow=>=0.90|task=follow": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 4.76,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.42,
+   "following": 0.667,
+   "min_clear": 0.136,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "narrow=>=0.90|task=goto": {
+   "n": 6,
+   "ran": 6,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 6.36,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.162,
+   "false_hold": 2.0,
+   "min_clear": 0.011,
+   "spl": 0.0,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "narrow=none": {
+   "n": 189,
+   "ran": 179,
+   "errors": 0,
+   "success": 0.2849,
+   "contacts": 18,
+   "runovers": 2,
+   "path_m": 274.77,
+   "phantom_stops": 6,
+   "phantom_per_50m": 1.0918,
+   "wiggles_per_m": 0.4178,
+   "following": 0.5031,
+   "false_hold": 23.0,
+   "min_clear": -0.047,
+   "spl": 0.3144,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "narrow=none|task=doorway": {
+   "n": 5,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.0,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 2.0,
+   "min_clear": 0.172,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "narrow=none|task=doorway/tight": {
+   "n": 4,
+   "ran": 2,
+   "errors": 0,
+   "success": 1.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 4.99,
+   "phantom_stops": 2,
+   "phantom_per_50m": 20.0401,
+   "wiggles_per_m": 0.1655,
+   "false_hold": 0.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "narrow=none|task=explore": {
+   "n": 5,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "narrow=none|task=explore_go": {
+   "n": 5,
+   "ran": 5,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "narrow=none|task=follow": {
+   "n": 21,
+   "ran": 21,
+   "errors": 0,
+   "success": 0.381,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 34.39,
+   "phantom_stops": 1,
+   "phantom_per_50m": 1.4539,
+   "wiggles_per_m": 1.535,
+   "following": 0.5031,
+   "min_clear": 0.028,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "narrow=none|task=giveway": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.4545,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 26.26,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3135,
+   "min_clear": 0.053,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "narrow=none|task=goto": {
+   "n": 138,
+   "ran": 138,
+   "errors": 0,
+   "success": 0.2609,
+   "contacts": 18,
+   "runovers": 2,
+   "path_m": 209.13,
+   "phantom_stops": 3,
+   "phantom_per_50m": 0.7173,
+   "wiggles_per_m": 0.1947,
+   "false_hold": 21.0,
+   "min_clear": -0.047,
+   "spl": 0.3144,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "navi_vx=none": {
+   "n": 585,
+   "ran": 550,
+   "errors": 9,
+   "success": 0.2945,
+   "contacts": 45,
+   "runovers": 9,
+   "path_m": 781.22,
+   "phantom_stops": 21,
+   "phantom_per_50m": 1.3441,
+   "wiggles_per_m": 0.4402,
+   "following": 0.5789,
+   "false_hold": 67.0,
+   "min_clear": -1.0,
+   "spl": 0.3504,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "navi_vx=none|task=doorway": {
+   "n": 14,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.76,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.447,
+   "false_hold": 9.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "navi_vx=none|task=doorway/tight": {
+   "n": 15,
+   "ran": 12,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 15.65,
+   "phantom_stops": 6,
+   "phantom_per_50m": 19.1693,
+   "wiggles_per_m": 0.1547,
+   "false_hold": 6.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "navi_vx=none|task=explore": {
+   "n": 11,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "navi_vx=none|task=explore_go": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "navi_vx=none|task=follow": {
+   "n": 69,
+   "ran": 63,
+   "errors": 3,
+   "success": 0.2698,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 103.05,
+   "phantom_stops": 9,
+   "phantom_per_50m": 4.3668,
+   "wiggles_per_m": 1.49,
+   "following": 0.4619,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "navi_vx=none|task=follow_to_table": {
+   "n": 20,
+   "ran": 20,
+   "errors": 0,
+   "success": 0.35,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9473,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "navi_vx=none|task=giveway": {
+   "n": 43,
+   "ran": 35,
+   "errors": 3,
+   "success": 0.4571,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 94.21,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2185,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "navi_vx=none|task=goto": {
+   "n": 402,
+   "ran": 399,
+   "errors": 3,
+   "success": 0.2907,
+   "contacts": 44,
+   "runovers": 9,
+   "path_m": 562.02,
+   "phantom_stops": 6,
+   "phantom_per_50m": 0.5338,
+   "wiggles_per_m": 0.2358,
+   "false_hold": 52.0,
+   "min_clear": -1.0,
+   "spl": 0.3517,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "noise=x1": {
+   "n": 585,
+   "ran": 550,
+   "errors": 9,
+   "success": 0.2945,
+   "contacts": 45,
+   "runovers": 9,
+   "path_m": 781.22,
+   "phantom_stops": 21,
+   "phantom_per_50m": 1.3441,
+   "wiggles_per_m": 0.4402,
+   "following": 0.5789,
+   "false_hold": 67.0,
+   "min_clear": -1.0,
+   "spl": 0.3504,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "noise=x1|task=doorway": {
+   "n": 14,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.76,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.447,
+   "false_hold": 9.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "noise=x1|task=doorway/tight": {
+   "n": 15,
+   "ran": 12,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 15.65,
+   "phantom_stops": 6,
+   "phantom_per_50m": 19.1693,
+   "wiggles_per_m": 0.1547,
+   "false_hold": 6.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "noise=x1|task=explore": {
+   "n": 11,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "noise=x1|task=explore_go": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "noise=x1|task=follow": {
+   "n": 69,
+   "ran": 63,
+   "errors": 3,
+   "success": 0.2698,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 103.05,
+   "phantom_stops": 9,
+   "phantom_per_50m": 4.3668,
+   "wiggles_per_m": 1.49,
+   "following": 0.4619,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "noise=x1|task=follow_to_table": {
+   "n": 20,
+   "ran": 20,
+   "errors": 0,
+   "success": 0.35,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9473,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "noise=x1|task=giveway": {
+   "n": 43,
+   "ran": 35,
+   "errors": 3,
+   "success": 0.4571,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 94.21,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2185,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "noise=x1|task=goto": {
+   "n": 402,
+   "ran": 399,
+   "errors": 3,
+   "success": 0.2907,
+   "contacts": 44,
+   "runovers": 9,
+   "path_m": 562.02,
+   "phantom_stops": 6,
+   "phantom_per_50m": 0.5338,
+   "wiggles_per_m": 0.2358,
+   "false_hold": 52.0,
+   "min_clear": -1.0,
+   "spl": 0.3517,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "odd=no": {
+   "n": 48,
+   "ran": 47,
+   "errors": 0,
+   "success": 0.3191,
+   "contacts": 3,
+   "runovers": 3,
+   "path_m": 70.31,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.7111,
+   "wiggles_per_m": 0.2223,
+   "following": 0.5074,
+   "false_hold": 6.0,
+   "min_clear": -0.036,
+   "spl": 0.3844,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "odd=no|task=doorway": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.0,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "odd=no|task=explore": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "odd=no|task=explore_go": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "odd=no|task=follow": {
+   "n": 7,
+   "ran": 7,
+   "errors": 0,
+   "success": 0.2857,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 14.3,
+   "phantom_stops": 1,
+   "phantom_per_50m": 3.4965,
+   "wiggles_per_m": 0.5187,
+   "following": 0.5074,
+   "min_clear": 0.124,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "odd=no|task=giveway": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.11,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "min_clear": 0.107,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "odd=no|task=goto": {
+   "n": 36,
+   "ran": 36,
+   "errors": 0,
+   "success": 0.3611,
+   "contacts": 3,
+   "runovers": 3,
+   "path_m": 55.9,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1659,
+   "false_hold": 5.0,
+   "min_clear": -0.036,
+   "spl": 0.3844,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "odd=yes": {
+   "n": 374,
+   "ran": 357,
+   "errors": 0,
+   "success": 0.2661,
+   "contacts": 38,
+   "runovers": 6,
+   "path_m": 492.71,
+   "phantom_stops": 8,
+   "phantom_per_50m": 0.8118,
+   "wiggles_per_m": 0.4265,
+   "following": 0.42,
+   "false_hold": 46.0,
+   "min_clear": -1.0,
+   "spl": 0.3079,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "odd=yes|task=doorway": {
+   "n": 10,
+   "ran": 6,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 1.15,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.5452,
+   "false_hold": 6.0,
+   "min_clear": 0.177,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "odd=yes|task=doorway/tight": {
+   "n": 9,
+   "ran": 7,
+   "errors": 0,
+   "success": 0.4286,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 7.35,
+   "phantom_stops": 2,
+   "phantom_per_50m": 13.6054,
+   "wiggles_per_m": 0.0473,
+   "false_hold": 4.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "odd=yes|task=explore": {
+   "n": 6,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "odd=yes|task=explore_go": {
+   "n": 6,
+   "ran": 6,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "odd=yes|task=follow": {
+   "n": 44,
+   "ran": 42,
+   "errors": 0,
+   "success": 0.2619,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 57.25,
+   "phantom_stops": 3,
+   "phantom_per_50m": 2.6201,
+   "wiggles_per_m": 1.4257,
+   "following": 0.42,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "odd=yes|task=giveway": {
+   "n": 29,
+   "ran": 26,
+   "errors": 0,
+   "success": 0.4615,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 72.55,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2575,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "odd=yes|task=goto": {
+   "n": 270,
+   "ran": 270,
+   "errors": 0,
+   "success": 0.2556,
+   "contacts": 37,
+   "runovers": 6,
+   "path_m": 350.88,
+   "phantom_stops": 3,
+   "phantom_per_50m": 0.4275,
+   "wiggles_per_m": 0.2253,
+   "false_hold": 36.0,
+   "min_clear": -1.0,
+   "spl": 0.3097,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "overhang=no": {
+   "n": 71,
+   "ran": 66,
+   "errors": 0,
+   "success": 0.2576,
+   "contacts": 9,
+   "runovers": 4,
+   "path_m": 89.16,
+   "phantom_stops": 4,
+   "phantom_per_50m": 2.2432,
+   "wiggles_per_m": 0.4105,
+   "following": 0.4888,
+   "false_hold": 8.0,
+   "min_clear": -0.036,
+   "spl": 0.2199,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "overhang=no|task=doorway": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.0,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.177,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "overhang=no|task=doorway/tight": {
+   "n": 2,
+   "ran": 1,
+   "errors": 0,
+   "success": 1.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 3.02,
+   "phantom_stops": 1,
+   "phantom_per_50m": 16.5563,
+   "wiggles_per_m": 0.331,
+   "false_hold": 0.0,
+   "min_clear": 0.084,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "overhang=no|task=explore": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "overhang=no|task=explore_go": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "overhang=no|task=follow": {
+   "n": 10,
+   "ran": 9,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 16.27,
+   "phantom_stops": 3,
+   "phantom_per_50m": 9.2194,
+   "wiggles_per_m": 1.3934,
+   "following": 0.4888,
+   "min_clear": 0.046,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "overhang=no|task=giveway": {
+   "n": 5,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.6667,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 8.99,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.7433,
+   "min_clear": 0.074,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "overhang=no|task=goto": {
+   "n": 51,
+   "ran": 51,
+   "errors": 0,
+   "success": 0.2157,
+   "contacts": 9,
+   "runovers": 4,
+   "path_m": 60.88,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1506,
+   "false_hold": 7.0,
+   "min_clear": -0.036,
+   "spl": 0.2199,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "overhang=yes": {
+   "n": 351,
+   "ran": 338,
+   "errors": 0,
+   "success": 0.2751,
+   "contacts": 32,
+   "runovers": 5,
+   "path_m": 473.86,
+   "phantom_stops": 5,
+   "phantom_per_50m": 0.5276,
+   "wiggles_per_m": 0.4003,
+   "following": 0.4198,
+   "false_hold": 44.0,
+   "min_clear": -1.0,
+   "spl": 0.3387,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "overhang=yes|task=doorway": {
+   "n": 11,
+   "ran": 7,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 1.15,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.4673,
+   "false_hold": 6.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "overhang=yes|task=doorway/tight": {
+   "n": 7,
+   "ran": 6,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 4.33,
+   "phantom_stops": 1,
+   "phantom_per_50m": 11.5473,
+   "wiggles_per_m": 0.0,
+   "false_hold": 4.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "overhang=yes|task=explore": {
+   "n": 6,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "overhang=yes|task=explore_go": {
+   "n": 6,
+   "ran": 6,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "overhang=yes|task=follow": {
+   "n": 41,
+   "ran": 40,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 55.28,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.9045,
+   "wiggles_per_m": 1.2743,
+   "following": 0.4198,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "overhang=yes|task=giveway": {
+   "n": 25,
+   "ran": 24,
+   "errors": 0,
+   "success": 0.4167,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 63.67,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1861,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "overhang=yes|task=goto": {
+   "n": 255,
+   "ran": 255,
+   "errors": 0,
+   "success": 0.2784,
+   "contacts": 31,
+   "runovers": 5,
+   "path_m": 345.9,
+   "phantom_stops": 3,
+   "phantom_per_50m": 0.4337,
+   "wiggles_per_m": 0.2327,
+   "false_hold": 34.0,
+   "min_clear": -1.0,
+   "spl": 0.3408,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "people=walkers": {
+   "n": 585,
+   "ran": 550,
+   "errors": 9,
+   "success": 0.2945,
+   "contacts": 45,
+   "runovers": 9,
+   "path_m": 781.22,
+   "phantom_stops": 21,
+   "phantom_per_50m": 1.3441,
+   "wiggles_per_m": 0.4402,
+   "following": 0.5789,
+   "false_hold": 67.0,
+   "min_clear": -1.0,
+   "spl": 0.3504,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "people=walkers|task=doorway": {
+   "n": 14,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.76,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.447,
+   "false_hold": 9.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "people=walkers|task=doorway/tight": {
+   "n": 15,
+   "ran": 12,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 15.65,
+   "phantom_stops": 6,
+   "phantom_per_50m": 19.1693,
+   "wiggles_per_m": 0.1547,
+   "false_hold": 6.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "people=walkers|task=explore": {
+   "n": 11,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "people=walkers|task=explore_go": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "people=walkers|task=follow": {
+   "n": 69,
+   "ran": 63,
+   "errors": 3,
+   "success": 0.2698,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 103.05,
+   "phantom_stops": 9,
+   "phantom_per_50m": 4.3668,
+   "wiggles_per_m": 1.49,
+   "following": 0.4619,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "people=walkers|task=follow_to_table": {
+   "n": 20,
+   "ran": 20,
+   "errors": 0,
+   "success": 0.35,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9473,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "people=walkers|task=giveway": {
+   "n": 43,
+   "ran": 35,
+   "errors": 3,
+   "success": 0.4571,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 94.21,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2185,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "people=walkers|task=goto": {
+   "n": 402,
+   "ran": 399,
+   "errors": 3,
+   "success": 0.2907,
+   "contacts": 44,
+   "runovers": 9,
+   "path_m": 562.02,
+   "phantom_stops": 6,
+   "phantom_per_50m": 0.5338,
+   "wiggles_per_m": 0.2358,
+   "false_hold": 52.0,
+   "min_clear": -1.0,
+   "spl": 0.3517,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "person_eyes=truth": {
+   "n": 585,
+   "ran": 550,
+   "errors": 9,
+   "success": 0.2945,
+   "contacts": 45,
+   "runovers": 9,
+   "path_m": 781.22,
+   "phantom_stops": 21,
+   "phantom_per_50m": 1.3441,
+   "wiggles_per_m": 0.4402,
+   "following": 0.5789,
+   "false_hold": 67.0,
+   "min_clear": -1.0,
+   "spl": 0.3504,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "person_eyes=truth|task=doorway": {
+   "n": 14,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.76,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.447,
+   "false_hold": 9.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "person_eyes=truth|task=doorway/tight": {
+   "n": 15,
+   "ran": 12,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 15.65,
+   "phantom_stops": 6,
+   "phantom_per_50m": 19.1693,
+   "wiggles_per_m": 0.1547,
+   "false_hold": 6.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "person_eyes=truth|task=explore": {
+   "n": 11,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "person_eyes=truth|task=explore_go": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "person_eyes=truth|task=follow": {
+   "n": 69,
+   "ran": 63,
+   "errors": 3,
+   "success": 0.2698,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 103.05,
+   "phantom_stops": 9,
+   "phantom_per_50m": 4.3668,
+   "wiggles_per_m": 1.49,
+   "following": 0.4619,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "person_eyes=truth|task=follow_to_table": {
+   "n": 20,
+   "ran": 20,
+   "errors": 0,
+   "success": 0.35,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9473,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "person_eyes=truth|task=giveway": {
+   "n": 43,
+   "ran": 35,
+   "errors": 3,
+   "success": 0.4571,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 94.21,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2185,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "person_eyes=truth|task=goto": {
+   "n": 402,
+   "ran": 399,
+   "errors": 3,
+   "success": 0.2907,
+   "contacts": 44,
+   "runovers": 9,
+   "path_m": 562.02,
+   "phantom_stops": 6,
+   "phantom_per_50m": 0.5338,
+   "wiggles_per_m": 0.2358,
+   "false_hold": 52.0,
+   "min_clear": -1.0,
+   "spl": 0.3517,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "plain=false": {
+   "n": 585,
+   "ran": 550,
+   "errors": 9,
+   "success": 0.2945,
+   "contacts": 45,
+   "runovers": 9,
+   "path_m": 781.22,
+   "phantom_stops": 21,
+   "phantom_per_50m": 1.3441,
+   "wiggles_per_m": 0.4402,
+   "following": 0.5789,
+   "false_hold": 67.0,
+   "min_clear": -1.0,
+   "spl": 0.3504,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "plain=false|task=doorway": {
+   "n": 14,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.76,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.447,
+   "false_hold": 9.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "plain=false|task=doorway/tight": {
+   "n": 15,
+   "ran": 12,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 15.65,
+   "phantom_stops": 6,
+   "phantom_per_50m": 19.1693,
+   "wiggles_per_m": 0.1547,
+   "false_hold": 6.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "plain=false|task=explore": {
+   "n": 11,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "plain=false|task=explore_go": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "plain=false|task=follow": {
+   "n": 69,
+   "ran": 63,
+   "errors": 3,
+   "success": 0.2698,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 103.05,
+   "phantom_stops": 9,
+   "phantom_per_50m": 4.3668,
+   "wiggles_per_m": 1.49,
+   "following": 0.4619,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "plain=false|task=follow_to_table": {
+   "n": 20,
+   "ran": 20,
+   "errors": 0,
+   "success": 0.35,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9473,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "plain=false|task=giveway": {
+   "n": 43,
+   "ran": 35,
+   "errors": 3,
+   "success": 0.4571,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 94.21,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2185,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "plain=false|task=goto": {
+   "n": 402,
+   "ran": 399,
+   "errors": 3,
+   "success": 0.2907,
+   "contacts": 44,
+   "runovers": 9,
+   "path_m": 562.02,
+   "phantom_stops": 6,
+   "phantom_per_50m": 0.5338,
+   "wiggles_per_m": 0.2358,
+   "false_hold": 52.0,
+   "min_clear": -1.0,
+   "spl": 0.3517,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "posture=hips_crouch": {
+   "n": 585,
+   "ran": 550,
+   "errors": 9,
+   "success": 0.2945,
+   "contacts": 45,
+   "runovers": 9,
+   "path_m": 781.22,
+   "phantom_stops": 21,
+   "phantom_per_50m": 1.3441,
+   "wiggles_per_m": 0.4402,
+   "following": 0.5789,
+   "false_hold": 67.0,
+   "min_clear": -1.0,
+   "spl": 0.3504,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "posture=hips_crouch|task=doorway": {
+   "n": 14,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.76,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.447,
+   "false_hold": 9.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "posture=hips_crouch|task=doorway/tight": {
+   "n": 15,
+   "ran": 12,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 15.65,
+   "phantom_stops": 6,
+   "phantom_per_50m": 19.1693,
+   "wiggles_per_m": 0.1547,
+   "false_hold": 6.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "posture=hips_crouch|task=explore": {
+   "n": 11,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "posture=hips_crouch|task=explore_go": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "posture=hips_crouch|task=follow": {
+   "n": 69,
+   "ran": 63,
+   "errors": 3,
+   "success": 0.2698,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 103.05,
+   "phantom_stops": 9,
+   "phantom_per_50m": 4.3668,
+   "wiggles_per_m": 1.49,
+   "following": 0.4619,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "posture=hips_crouch|task=follow_to_table": {
+   "n": 20,
+   "ran": 20,
+   "errors": 0,
+   "success": 0.35,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9473,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "posture=hips_crouch|task=giveway": {
+   "n": 43,
+   "ran": 35,
+   "errors": 3,
+   "success": 0.4571,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 94.21,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2185,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "posture=hips_crouch|task=goto": {
+   "n": 402,
+   "ran": 399,
+   "errors": 3,
+   "success": 0.2907,
+   "contacts": 44,
+   "runovers": 9,
+   "path_m": 562.02,
+   "phantom_stops": 6,
+   "phantom_per_50m": 0.5338,
+   "wiggles_per_m": 0.2358,
+   "false_hold": 52.0,
+   "min_clear": -1.0,
+   "spl": 0.3517,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "sensors=measured": {
+   "n": 585,
+   "ran": 550,
+   "errors": 9,
+   "success": 0.2945,
+   "contacts": 45,
+   "runovers": 9,
+   "path_m": 781.22,
+   "phantom_stops": 21,
+   "phantom_per_50m": 1.3441,
+   "wiggles_per_m": 0.4402,
+   "following": 0.5789,
+   "false_hold": 67.0,
+   "min_clear": -1.0,
+   "spl": 0.3504,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "sensors=measured|task=doorway": {
+   "n": 14,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.76,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.447,
+   "false_hold": 9.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "sensors=measured|task=doorway/tight": {
+   "n": 15,
+   "ran": 12,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 15.65,
+   "phantom_stops": 6,
+   "phantom_per_50m": 19.1693,
+   "wiggles_per_m": 0.1547,
+   "false_hold": 6.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "sensors=measured|task=explore": {
+   "n": 11,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "sensors=measured|task=explore_go": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "sensors=measured|task=follow": {
+   "n": 69,
+   "ran": 63,
+   "errors": 3,
+   "success": 0.2698,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 103.05,
+   "phantom_stops": 9,
+   "phantom_per_50m": 4.3668,
+   "wiggles_per_m": 1.49,
+   "following": 0.4619,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "sensors=measured|task=follow_to_table": {
+   "n": 20,
+   "ran": 20,
+   "errors": 0,
+   "success": 0.35,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9473,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "sensors=measured|task=giveway": {
+   "n": 43,
+   "ran": 35,
+   "errors": 3,
+   "success": 0.4571,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 94.21,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2185,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "sensors=measured|task=goto": {
+   "n": 402,
+   "ran": 399,
+   "errors": 3,
+   "success": 0.2907,
+   "contacts": 44,
+   "runovers": 9,
+   "path_m": 562.02,
+   "phantom_stops": 6,
+   "phantom_per_50m": 0.5338,
+   "wiggles_per_m": 0.2358,
+   "false_hold": 52.0,
+   "min_clear": -1.0,
+   "spl": 0.3517,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "severity=high": {
+   "n": 116,
+   "ran": 114,
+   "errors": 0,
+   "success": 0.2281,
+   "contacts": 21,
+   "runovers": 4,
+   "path_m": 155.4,
+   "phantom_stops": 2,
+   "phantom_per_50m": 0.6435,
+   "wiggles_per_m": 0.2728,
+   "following": 0.3925,
+   "false_hold": 16.0,
+   "min_clear": -1.0,
+   "spl": 0.3087,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "severity=high|task=doorway": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.86,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.6355,
+   "false_hold": 2.0,
+   "min_clear": 0.377,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "severity=high|task=doorway/tight": {
+   "n": 4,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.13,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 3.0,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "severity=high|task=explore": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "severity=high|task=explore_go": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "severity=high|task=follow": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.1818,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 12.95,
+   "phantom_stops": 1,
+   "phantom_per_50m": 3.861,
+   "wiggles_per_m": 0.7298,
+   "following": 0.3925,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "severity=high|task=giveway": {
+   "n": 7,
+   "ran": 7,
+   "errors": 0,
+   "success": 0.4286,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 15.2,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1744,
+   "min_clear": 0.053,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "severity=high|task=goto": {
+   "n": 90,
+   "ran": 90,
+   "errors": 0,
+   "success": 0.2333,
+   "contacts": 21,
+   "runovers": 4,
+   "path_m": 126.26,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.396,
+   "wiggles_per_m": 0.2008,
+   "false_hold": 11.0,
+   "min_clear": -1.0,
+   "spl": 0.3087,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "severity=low": {
+   "n": 126,
+   "ran": 122,
+   "errors": 0,
+   "success": 0.2787,
+   "contacts": 4,
+   "runovers": 3,
+   "path_m": 182.71,
+   "phantom_stops": 3,
+   "phantom_per_50m": 0.821,
+   "wiggles_per_m": 0.3007,
+   "following": 0.4115,
+   "false_hold": 17.0,
+   "min_clear": -0.018,
+   "spl": 0.2804,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "severity=low|task=doorway": {
+   "n": 3,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.27,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.6667,
+   "false_hold": 2.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "severity=low|task=doorway/tight": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 1.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 1.97,
+   "phantom_stops": 1,
+   "phantom_per_50m": 25.3807,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "severity=low|task=explore": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "severity=low|task=explore_go": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "severity=low|task=follow": {
+   "n": 17,
+   "ran": 16,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 22.15,
+   "phantom_stops": 2,
+   "phantom_per_50m": 4.5147,
+   "wiggles_per_m": 0.8043,
+   "following": 0.4115,
+   "min_clear": 0.043,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "severity=low|task=giveway": {
+   "n": 7,
+   "ran": 5,
+   "errors": 0,
+   "success": 0.8,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 19.28,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3014,
+   "min_clear": 0.147,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "severity=low|task=goto": {
+   "n": 96,
+   "ran": 96,
+   "errors": 0,
+   "success": 0.2604,
+   "contacts": 4,
+   "runovers": 3,
+   "path_m": 139.04,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1705,
+   "false_hold": 15.0,
+   "min_clear": -0.018,
+   "spl": 0.2804,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "severity=mid": {
+   "n": 180,
+   "ran": 168,
+   "errors": 0,
+   "success": 0.2976,
+   "contacts": 16,
+   "runovers": 2,
+   "path_m": 224.91,
+   "phantom_stops": 4,
+   "phantom_per_50m": 0.8892,
+   "wiggles_per_m": 0.5731,
+   "following": 0.4676,
+   "false_hold": 19.0,
+   "min_clear": -0.076,
+   "spl": 0.3585,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "severity=mid|task=doorway": {
+   "n": 7,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.02,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 3.0,
+   "min_clear": 0.172,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "severity=mid|task=doorway/tight": {
+   "n": 4,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.6667,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 5.25,
+   "phantom_stops": 1,
+   "phantom_per_50m": 9.5238,
+   "wiggles_per_m": 0.1103,
+   "false_hold": 1.0,
+   "min_clear": 0.067,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "severity=mid|task=explore": {
+   "n": 5,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "severity=mid|task=explore_go": {
+   "n": 5,
+   "ran": 5,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "severity=mid|task=follow": {
+   "n": 23,
+   "ran": 22,
+   "errors": 0,
+   "success": 0.3182,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 36.45,
+   "phantom_stops": 1,
+   "phantom_per_50m": 1.3717,
+   "wiggles_per_m": 1.9371,
+   "following": 0.4676,
+   "min_clear": 0.124,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "severity=mid|task=giveway": {
+   "n": 16,
+   "ran": 15,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 38.18,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2645,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "severity=mid|task=goto": {
+   "n": 120,
+   "ran": 120,
+   "errors": 0,
+   "success": 0.3,
+   "contacts": 15,
+   "runovers": 2,
+   "path_m": 141.48,
+   "phantom_stops": 2,
+   "phantom_per_50m": 0.7068,
+   "wiggles_per_m": 0.2758,
+   "false_hold": 15.0,
+   "min_clear": -0.036,
+   "spl": 0.3634,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=cafe": {
+   "n": 57,
+   "ran": 52,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 7,
+   "runovers": 3,
+   "path_m": 69.95,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3207,
+   "following": 0.2332,
+   "false_hold": 6.0,
+   "min_clear": -0.018,
+   "spl": 0.2261,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "source=cafe|task=follow": {
+   "n": 7,
+   "ran": 5,
+   "errors": 0,
+   "success": 0.2,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 4.81,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 1.506,
+   "following": 0.2332,
+   "min_clear": 0.157,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "source=cafe|task=giveway": {
+   "n": 5,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 4.41,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1375,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=cafe|task=goto": {
+   "n": 45,
+   "ran": 45,
+   "errors": 0,
+   "success": 0.2444,
+   "contacts": 7,
+   "runovers": 3,
+   "path_m": 60.73,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1781,
+   "false_hold": 6.0,
+   "min_clear": -0.018,
+   "spl": 0.2261,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=corridor": {
+   "n": 67,
+   "ran": 65,
+   "errors": 0,
+   "success": 0.3231,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 57.85,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.4533,
+   "following": 0.3611,
+   "false_hold": 7.0,
+   "min_clear": -0.076,
+   "spl": 0.6227,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "source=corridor|task=doorway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.29,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.5,
+   "false_hold": 3.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "source=corridor|task=doorway/tight": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 1.94,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.067,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=corridor|task=explore": {
+   "n": 2,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=corridor|task=explore_go": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=corridor|task=follow": {
+   "n": 8,
+   "ran": 8,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 5.78,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 1.052,
+   "following": 0.3611,
+   "min_clear": 0.124,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "source=corridor|task=giveway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 10.82,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "min_clear": 0.107,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=corridor|task=goto": {
+   "n": 45,
+   "ran": 45,
+   "errors": 0,
+   "success": 0.3778,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 35.49,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3531,
+   "false_hold": 3.0,
+   "min_clear": 0.023,
+   "spl": 0.6573,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "source=lobby": {
+   "n": 62,
+   "ran": 60,
+   "errors": 0,
+   "success": 0.2,
+   "contacts": 14,
+   "runovers": 3,
+   "path_m": 106.18,
+   "phantom_stops": 3,
+   "phantom_per_50m": 1.4127,
+   "wiggles_per_m": 0.4042,
+   "following": 0.5717,
+   "false_hold": 7.0,
+   "min_clear": -1.0,
+   "spl": 0.2466,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "source=lobby|task=doorway": {
+   "n": 3,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.86,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.6355,
+   "false_hold": 2.0,
+   "min_clear": 0.377,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "source=lobby|task=doorway/tight": {
+   "n": 2,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.1,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.1,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=lobby|task=follow": {
+   "n": 8,
+   "ran": 8,
+   "errors": 0,
+   "success": 0.375,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 19.78,
+   "phantom_stops": 2,
+   "phantom_per_50m": 5.0556,
+   "wiggles_per_m": 1.2474,
+   "following": 0.5717,
+   "min_clear": 0.127,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "source=lobby|task=giveway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 11.79,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.4325,
+   "min_clear": 0.127,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "source=lobby|task=goto": {
+   "n": 45,
+   "ran": 45,
+   "errors": 0,
+   "success": 0.1778,
+   "contacts": 14,
+   "runovers": 3,
+   "path_m": 73.65,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.6789,
+   "wiggles_per_m": 0.1737,
+   "false_hold": 4.0,
+   "min_clear": -1.0,
+   "spl": 0.2466,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=office": {
+   "n": 67,
+   "ran": 65,
+   "errors": 0,
+   "success": 0.2308,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 76.52,
+   "phantom_stops": 3,
+   "phantom_per_50m": 1.9603,
+   "wiggles_per_m": 0.5081,
+   "following": 0.5045,
+   "false_hold": 7.0,
+   "min_clear": -0.03,
+   "spl": 0.2964,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "source=office|task=doorway": {
+   "n": 3,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.0,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 2.0,
+   "min_clear": 0.177,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=office|task=doorway/tight": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 1.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 3.02,
+   "phantom_stops": 1,
+   "phantom_per_50m": 16.5563,
+   "wiggles_per_m": 0.331,
+   "false_hold": 0.0,
+   "min_clear": 0.084,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "source=office|task=explore": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=office|task=explore_go": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=office|task=follow": {
+   "n": 8,
+   "ran": 8,
+   "errors": 0,
+   "success": 0.375,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 11.23,
+   "phantom_stops": 1,
+   "phantom_per_50m": 4.4524,
+   "wiggles_per_m": 1.745,
+   "following": 0.5045,
+   "min_clear": 0.13,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "source=office|task=giveway": {
+   "n": 5,
+   "ran": 5,
+   "errors": 0,
+   "success": 0.4,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 12.44,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0446,
+   "min_clear": 0.053,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=office|task=goto": {
+   "n": 48,
+   "ran": 48,
+   "errors": 0,
+   "success": 0.1875,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 49.83,
+   "phantom_stops": 1,
+   "phantom_per_50m": 1.0034,
+   "wiggles_per_m": 0.2179,
+   "false_hold": 5.0,
+   "min_clear": -0.03,
+   "spl": 0.2964,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "source=pproom": {
+   "n": 10,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.2,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9007,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "source=pproom_wide": {
+   "n": 10,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.994,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "source=pproom_wide|task=follow_to_table": {
+   "n": 10,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.994,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "source=pproom|task=follow_to_table": {
+   "n": 10,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.2,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9007,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "source=proc": {
+   "n": 73,
+   "ran": 69,
+   "errors": 0,
+   "success": 0.3623,
+   "contacts": 2,
+   "runovers": 0,
+   "path_m": 129.67,
+   "phantom_stops": 8,
+   "phantom_per_50m": 3.0848,
+   "wiggles_per_m": 0.6265,
+   "following": 0.642,
+   "false_hold": 7.0,
+   "min_clear": -0.001,
+   "spl": 0.4517,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "source=proc2": {
+   "n": 60,
+   "ran": 57,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 13,
+   "runovers": 3,
+   "path_m": 85.32,
+   "phantom_stops": 2,
+   "phantom_per_50m": 1.1721,
+   "wiggles_per_m": 0.6362,
+   "following": 0.4174,
+   "false_hold": 8.0,
+   "min_clear": -0.036,
+   "spl": 0.3551,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "source=proc2|task=doorway": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=proc2|task=doorway/tight": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.26,
+   "phantom_stops": 1,
+   "phantom_per_50m": 22.1239,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "source=proc2|task=explore": {
+   "n": 2,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=proc2|task=explore_go": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=proc2|task=follow": {
+   "n": 7,
+   "ran": 7,
+   "errors": 0,
+   "success": 0.1429,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 11.82,
+   "phantom_stops": 1,
+   "phantom_per_50m": 4.2301,
+   "wiggles_per_m": 2.502,
+   "following": 0.4174,
+   "min_clear": 0.028,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "source=proc2|task=giveway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.75,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 14.18,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.4198,
+   "min_clear": 0.128,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "source=proc2|task=goto": {
+   "n": 42,
+   "ran": 42,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 13,
+   "runovers": 3,
+   "path_m": 57.06,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2721,
+   "false_hold": 7.0,
+   "min_clear": -0.036,
+   "spl": 0.3551,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=procthor": {
+   "n": 61,
+   "ran": 57,
+   "errors": 0,
+   "success": 0.3509,
+   "contacts": 2,
+   "runovers": 0,
+   "path_m": 88.53,
+   "phantom_stops": 4,
+   "phantom_per_50m": 2.2591,
+   "wiggles_per_m": 0.477,
+   "following": 0.462,
+   "false_hold": 8.0,
+   "min_clear": -0.055,
+   "spl": 0.4469,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "source=procthor2": {
+   "n": 56,
+   "ran": 52,
+   "errors": 0,
+   "success": 0.3462,
+   "contacts": 2,
+   "runovers": 0,
+   "path_m": 64.42,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.7762,
+   "wiggles_per_m": 0.3093,
+   "following": 0.4195,
+   "false_hold": 8.0,
+   "min_clear": -0.008,
+   "spl": 0.3598,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "source=procthor2|task=doorway": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=procthor2|task=doorway/tight": {
+   "n": 2,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.03,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=procthor2|task=explore": {
+   "n": 2,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=procthor2|task=explore_go": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=procthor2|task=follow": {
+   "n": 6,
+   "ran": 6,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 6.8,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.6667,
+   "following": 0.4195,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "source=procthor2|task=giveway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 5.01,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3053,
+   "min_clear": 0.074,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "source=procthor2|task=goto": {
+   "n": 39,
+   "ran": 39,
+   "errors": 0,
+   "success": 0.3846,
+   "contacts": 2,
+   "runovers": 0,
+   "path_m": 52.58,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.9509,
+   "wiggles_per_m": 0.2487,
+   "false_hold": 7.0,
+   "min_clear": -0.008,
+   "spl": 0.3598,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=procthor|task=doorway": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.78,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 1.0,
+   "min_clear": 0.404,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=procthor|task=doorway/tight": {
+   "n": 3,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.0,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.285,
+   "false_hold": 1.0,
+   "min_clear": 0.058,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=procthor|task=explore": {
+   "n": 2,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=procthor|task=explore_go": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=procthor|task=follow": {
+   "n": 7,
+   "ran": 6,
+   "errors": 0,
+   "success": 0.1667,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 11.39,
+   "phantom_stops": 3,
+   "phantom_per_50m": 13.1694,
+   "wiggles_per_m": 1.933,
+   "following": 0.462,
+   "min_clear": 0.059,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "source=procthor|task=giveway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 9.37,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0712,
+   "min_clear": 0.077,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=procthor|task=goto": {
+   "n": 42,
+   "ran": 42,
+   "errors": 0,
+   "success": 0.381,
+   "contacts": 2,
+   "runovers": 0,
+   "path_m": 64.99,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.7693,
+   "wiggles_per_m": 0.2816,
+   "false_hold": 6.0,
+   "min_clear": -0.055,
+   "spl": 0.4469,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=proc|task=doorway": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.83,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 1.199,
+   "false_hold": 1.0,
+   "min_clear": 0.345,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "source=proc|task=doorway/tight": {
+   "n": 3,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.6667,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 6.3,
+   "phantom_stops": 4,
+   "phantom_per_50m": 31.746,
+   "wiggles_per_m": 0.3183,
+   "false_hold": 1.0,
+   "min_clear": 0.055,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "source=proc|task=explore": {
+   "n": 2,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=proc|task=explore_go": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=proc|task=follow": {
+   "n": 8,
+   "ran": 8,
+   "errors": 0,
+   "success": 0.375,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 20.11,
+   "phantom_stops": 2,
+   "phantom_per_50m": 4.9727,
+   "wiggles_per_m": 2.3451,
+   "following": 0.642,
+   "min_clear": 0.028,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "source=proc|task=giveway": {
+   "n": 6,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 12.18,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.167,
+   "min_clear": 0.148,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=proc|task=goto": {
+   "n": 51,
+   "ran": 51,
+   "errors": 0,
+   "success": 0.3529,
+   "contacts": 2,
+   "runovers": 0,
+   "path_m": 90.25,
+   "phantom_stops": 2,
+   "phantom_per_50m": 1.108,
+   "wiggles_per_m": 0.2963,
+   "false_hold": 5.0,
+   "min_clear": -0.001,
+   "spl": 0.4517,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "source=room1real": {
+   "n": 9,
+   "ran": 0,
+   "errors": 9,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=room1real|task=follow": {
+   "n": 3,
+   "ran": 0,
+   "errors": 3,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=room1real|task=giveway": {
+   "n": 3,
+   "ran": 0,
+   "errors": 3,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=room1real|task=goto": {
+   "n": 3,
+   "ran": 0,
+   "errors": 3,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "source=warehouse": {
+   "n": 53,
+   "ran": 53,
+   "errors": 0,
+   "success": 0.2264,
+   "contacts": 3,
+   "runovers": 0,
+   "path_m": 102.78,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1984,
+   "following": 0.4409,
+   "false_hold": 9.0,
+   "min_clear": -0.047,
+   "spl": 0.2514,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "source=warehouse|task=follow": {
+   "n": 7,
+   "ran": 7,
+   "errors": 0,
+   "success": 0.1429,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 11.33,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3019,
+   "following": 0.4409,
+   "min_clear": 0.046,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "source=warehouse|task=giveway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.75,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 14.01,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.392,
+   "min_clear": 0.147,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "source=warehouse|task=goto": {
+   "n": 42,
+   "ran": 42,
+   "errors": 0,
+   "success": 0.1905,
+   "contacts": 3,
+   "runovers": 0,
+   "path_m": 77.44,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.15,
+   "false_hold": 9.0,
+   "min_clear": -0.047,
+   "spl": 0.2514,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "sunlit=no": {
+   "n": 168,
+   "ran": 160,
+   "errors": 0,
+   "success": 0.2875,
+   "contacts": 24,
+   "runovers": 3,
+   "path_m": 248.91,
+   "phantom_stops": 6,
+   "phantom_per_50m": 1.2053,
+   "wiggles_per_m": 0.4453,
+   "following": 0.412,
+   "false_hold": 19.0,
+   "min_clear": -0.076,
+   "spl": 0.3692,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "sunlit=no|task=doorway": {
+   "n": 6,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 1.06,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.8177,
+   "false_hold": 4.0,
+   "min_clear": 0.172,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "sunlit=no|task=doorway/tight": {
+   "n": 5,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.75,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 7.03,
+   "phantom_stops": 2,
+   "phantom_per_50m": 14.2248,
+   "wiggles_per_m": 0.0828,
+   "false_hold": 1.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "sunlit=no|task=explore": {
+   "n": 4,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "sunlit=no|task=explore_go": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "sunlit=no|task=follow": {
+   "n": 20,
+   "ran": 20,
+   "errors": 0,
+   "success": 0.3,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 30.09,
+   "phantom_stops": 2,
+   "phantom_per_50m": 3.3234,
+   "wiggles_per_m": 1.3926,
+   "following": 0.412,
+   "min_clear": 0.046,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "sunlit=no|task=giveway": {
+   "n": 12,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.3636,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 32.93,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2998,
+   "min_clear": 0.107,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "sunlit=no|task=goto": {
+   "n": 117,
+   "ran": 117,
+   "errors": 0,
+   "success": 0.2821,
+   "contacts": 23,
+   "runovers": 3,
+   "path_m": 174.27,
+   "phantom_stops": 2,
+   "phantom_per_50m": 0.5738,
+   "wiggles_per_m": 0.2067,
+   "false_hold": 14.0,
+   "min_clear": -0.047,
+   "spl": 0.3744,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "sunlit=yes": {
+   "n": 254,
+   "ran": 244,
+   "errors": 0,
+   "success": 0.2623,
+   "contacts": 17,
+   "runovers": 6,
+   "path_m": 314.11,
+   "phantom_stops": 3,
+   "phantom_per_50m": 0.4775,
+   "wiggles_per_m": 0.3755,
+   "following": 0.4466,
+   "false_hold": 33.0,
+   "min_clear": -1.0,
+   "spl": 0.2886,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "sunlit=yes|task=doorway": {
+   "n": 6,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.09,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 3.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "sunlit=yes|task=doorway/tight": {
+   "n": 4,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.32,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 3.0,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "sunlit=yes|task=explore": {
+   "n": 3,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "sunlit=yes|task=explore_go": {
+   "n": 3,
+   "ran": 3,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "sunlit=yes|task=follow": {
+   "n": 31,
+   "ran": 29,
+   "errors": 0,
+   "success": 0.2414,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 41.46,
+   "phantom_stops": 2,
+   "phantom_per_50m": 2.412,
+   "wiggles_per_m": 1.2297,
+   "following": 0.4466,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "sunlit=yes|task=giveway": {
+   "n": 18,
+   "ran": 16,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 39.73,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2124,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "sunlit=yes|task=goto": {
+   "n": 189,
+   "ran": 189,
+   "errors": 0,
+   "success": 0.2593,
+   "contacts": 17,
+   "runovers": 6,
+   "path_m": 232.51,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.215,
+   "wiggles_per_m": 0.224,
+   "false_hold": 27.0,
+   "min_clear": -1.0,
+   "spl": 0.2886,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "task=doorway": {
+   "n": 14,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.76,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.447,
+   "false_hold": 9.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "task=doorway/tight": {
+   "n": 15,
+   "ran": 12,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 15.65,
+   "phantom_stops": 6,
+   "phantom_per_50m": 19.1693,
+   "wiggles_per_m": 0.1547,
+   "false_hold": 6.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "task=explore": {
+   "n": 11,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "task=explore_go": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "task=follow": {
+   "n": 69,
+   "ran": 63,
+   "errors": 3,
+   "success": 0.2698,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 103.05,
+   "phantom_stops": 9,
+   "phantom_per_50m": 4.3668,
+   "wiggles_per_m": 1.49,
+   "following": 0.4619,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "task=follow_to_table": {
+   "n": 20,
+   "ran": 20,
+   "errors": 0,
+   "success": 0.35,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9473,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "task=giveway": {
+   "n": 43,
+   "ran": 35,
+   "errors": 3,
+   "success": 0.4571,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 94.21,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2185,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "task=goto": {
+   "n": 402,
+   "ran": 399,
+   "errors": 3,
+   "success": 0.2907,
+   "contacts": 44,
+   "runovers": 9,
+   "path_m": 562.02,
+   "phantom_stops": 6,
+   "phantom_per_50m": 0.5338,
+   "wiggles_per_m": 0.2358,
+   "false_hold": 52.0,
+   "min_clear": -1.0,
+   "spl": 0.3517,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "thin_legs=no": {
+   "n": 76,
+   "ran": 72,
+   "errors": 0,
+   "success": 0.25,
+   "contacts": 5,
+   "runovers": 3,
+   "path_m": 109.73,
+   "phantom_stops": 2,
+   "phantom_per_50m": 0.9113,
+   "wiggles_per_m": 0.4342,
+   "following": 0.5861,
+   "false_hold": 8.0,
+   "min_clear": -0.119,
+   "spl": 0.3485,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "thin_legs=no|task=doorway": {
+   "n": 2,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.0,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "thin_legs=no|task=doorway/tight": {
+   "n": 3,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.1,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 2.0,
+   "min_clear": 0.1,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "thin_legs=no|task=explore": {
+   "n": 2,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "thin_legs=no|task=explore_go": {
+   "n": 2,
+   "ran": 2,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "thin_legs=no|task=follow": {
+   "n": 9,
+   "ran": 9,
+   "errors": 0,
+   "success": 0.2222,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 23.81,
+   "phantom_stops": 1,
+   "phantom_per_50m": 2.1,
+   "wiggles_per_m": 1.4761,
+   "following": 0.5861,
+   "min_clear": 0.136,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "thin_legs=no|task=giveway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.75,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 14.11,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3053,
+   "min_clear": 0.074,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "thin_legs=no|task=goto": {
+   "n": 54,
+   "ran": 54,
+   "errors": 0,
+   "success": 0.2407,
+   "contacts": 5,
+   "runovers": 3,
+   "path_m": 71.71,
+   "phantom_stops": 1,
+   "phantom_per_50m": 0.6973,
+   "wiggles_per_m": 0.1823,
+   "false_hold": 6.0,
+   "min_clear": -0.119,
+   "spl": 0.3485,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "thin_legs=yes": {
+   "n": 346,
+   "ran": 332,
+   "errors": 0,
+   "success": 0.2771,
+   "contacts": 36,
+   "runovers": 6,
+   "path_m": 453.29,
+   "phantom_stops": 7,
+   "phantom_per_50m": 0.7721,
+   "wiggles_per_m": 0.396,
+   "following": 0.3979,
+   "false_hold": 44.0,
+   "min_clear": -1.0,
+   "spl": 0.312,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "thin_legs=yes|task=doorway": {
+   "n": 10,
+   "ran": 7,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 1.15,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.4673,
+   "false_hold": 7.0,
+   "min_clear": 0.172,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "thin_legs=yes|task=doorway/tight": {
+   "n": 6,
+   "ran": 5,
+   "errors": 0,
+   "success": 0.6,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 7.25,
+   "phantom_stops": 2,
+   "phantom_per_50m": 13.7931,
+   "wiggles_per_m": 0.0662,
+   "false_hold": 2.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "thin_legs=yes|task=explore": {
+   "n": 5,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "thin_legs=yes|task=explore_go": {
+   "n": 5,
+   "ran": 5,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "thin_legs=yes|task=follow": {
+   "n": 42,
+   "ran": 40,
+   "errors": 0,
+   "success": 0.275,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 47.74,
+   "phantom_stops": 3,
+   "phantom_per_50m": 3.142,
+   "wiggles_per_m": 1.2557,
+   "following": 0.3979,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "thin_legs=yes|task=giveway": {
+   "n": 26,
+   "ran": 23,
+   "errors": 0,
+   "success": 0.3913,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 58.55,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.238,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "thin_legs=yes|task=goto": {
+   "n": 252,
+   "ran": 252,
+   "errors": 0,
+   "success": 0.2738,
+   "contacts": 35,
+   "runovers": 6,
+   "path_m": 335.07,
+   "phantom_stops": 2,
+   "phantom_per_50m": 0.2984,
+   "wiggles_per_m": 0.2242,
+   "false_hold": 35.0,
+   "min_clear": -1.0,
+   "spl": 0.3138,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "tilt=high": {
+   "n": 38,
+   "ran": 35,
+   "errors": 0,
+   "success": 0.4,
+   "contacts": 3,
+   "runovers": 2,
+   "path_m": 51.46,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3092,
+   "following": 0.6823,
+   "false_hold": 2.0,
+   "min_clear": -0.036,
+   "spl": 0.3456,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "tilt=high|task=doorway": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "tilt=high|task=doorway/tight": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "tilt=high|task=explore": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "tilt=high|task=explore_go": {
+   "n": 1,
+   "ran": 1,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": null,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "tilt=high|task=follow": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.75,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 7.74,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.1328,
+   "following": 0.6823,
+   "min_clear": 0.043,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "tilt=high|task=giveway": {
+   "n": 3,
+   "ran": 3,
+   "errors": 0,
+   "success": 1.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 9.51,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.9837,
+   "min_clear": 0.074,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "tilt=high|task=goto": {
+   "n": 27,
+   "ran": 27,
+   "errors": 0,
+   "success": 0.2963,
+   "contacts": 3,
+   "runovers": 2,
+   "path_m": 34.21,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2359,
+   "false_hold": 2.0,
+   "min_clear": -0.036,
+   "spl": 0.3456,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "tilt=low": {
+   "n": 257,
+   "ran": 245,
+   "errors": 0,
+   "success": 0.2694,
+   "contacts": 32,
+   "runovers": 6,
+   "path_m": 350.92,
+   "phantom_stops": 9,
+   "phantom_per_50m": 1.2823,
+   "wiggles_per_m": 0.4458,
+   "following": 0.3889,
+   "false_hold": 31.0,
+   "min_clear": -0.119,
+   "spl": 0.3237,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "tilt=low|task=doorway": {
+   "n": 7,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.27,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.5,
+   "false_hold": 3.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "tilt=low|task=doorway/tight": {
+   "n": 7,
+   "ran": 7,
+   "errors": 0,
+   "success": 0.4286,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 7.35,
+   "phantom_stops": 2,
+   "phantom_per_50m": 13.6054,
+   "wiggles_per_m": 0.0473,
+   "false_hold": 4.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "tilt=low|task=explore": {
+   "n": 6,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "tilt=low|task=explore_go": {
+   "n": 6,
+   "ran": 6,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "tilt=low|task=follow": {
+   "n": 31,
+   "ran": 30,
+   "errors": 0,
+   "success": 0.1667,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 36.85,
+   "phantom_stops": 4,
+   "phantom_per_50m": 5.4274,
+   "wiggles_per_m": 1.765,
+   "following": 0.3889,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "tilt=low|task=giveway": {
+   "n": 17,
+   "ran": 15,
+   "errors": 0,
+   "success": 0.4,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 36.86,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0149,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "tilt=low|task=goto": {
+   "n": 183,
+   "ran": 183,
+   "errors": 0,
+   "success": 0.2842,
+   "contacts": 31,
+   "runovers": 6,
+   "path_m": 266.06,
+   "phantom_stops": 3,
+   "phantom_per_50m": 0.5638,
+   "wiggles_per_m": 0.2051,
+   "false_hold": 24.0,
+   "min_clear": -0.119,
+   "spl": 0.3262,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "tilt=mid": {
+   "n": 127,
+   "ran": 124,
+   "errors": 0,
+   "success": 0.2419,
+   "contacts": 6,
+   "runovers": 1,
+   "path_m": 160.64,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3355,
+   "following": 0.4529,
+   "false_hold": 19.0,
+   "min_clear": -1.0,
+   "spl": 0.2949,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "tilt=mid|task=doorway": {
+   "n": 4,
+   "ran": 4,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 0.88,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3177,
+   "false_hold": 4.0,
+   "min_clear": 0.186,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "tilt=mid|task=doorway/tight": {
+   "n": 1,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "tilt=mid|task=follow": {
+   "n": 16,
+   "ran": 15,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 26.96,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.6687,
+   "following": 0.4529,
+   "min_clear": 0.046,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "tilt=mid|task=giveway": {
+   "n": 10,
+   "ran": 9,
+   "errors": 0,
+   "success": 0.3333,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 26.29,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.3913,
+   "min_clear": 0.117,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "tilt=mid|task=goto": {
+   "n": 96,
+   "ran": 96,
+   "errors": 0,
+   "success": 0.2292,
+   "contacts": 6,
+   "runovers": 1,
+   "path_m": 106.51,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2403,
+   "false_hold": 15.0,
+   "min_clear": -1.0,
+   "spl": 0.2949,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "vendor_check=true": {
+   "n": 585,
+   "ran": 550,
+   "errors": 9,
+   "success": 0.2945,
+   "contacts": 45,
+   "runovers": 9,
+   "path_m": 781.22,
+   "phantom_stops": 21,
+   "phantom_per_50m": 1.3441,
+   "wiggles_per_m": 0.4402,
+   "following": 0.5789,
+   "false_hold": 67.0,
+   "min_clear": -1.0,
+   "spl": 0.3504,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "vendor_check=true|task=doorway": {
+   "n": 14,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.76,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.447,
+   "false_hold": 9.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "vendor_check=true|task=doorway/tight": {
+   "n": 15,
+   "ran": 12,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 15.65,
+   "phantom_stops": 6,
+   "phantom_per_50m": 19.1693,
+   "wiggles_per_m": 0.1547,
+   "false_hold": 6.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "vendor_check=true|task=explore": {
+   "n": 11,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "vendor_check=true|task=explore_go": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "vendor_check=true|task=follow": {
+   "n": 69,
+   "ran": 63,
+   "errors": 3,
+   "success": 0.2698,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 103.05,
+   "phantom_stops": 9,
+   "phantom_per_50m": 4.3668,
+   "wiggles_per_m": 1.49,
+   "following": 0.4619,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "vendor_check=true|task=follow_to_table": {
+   "n": 20,
+   "ran": 20,
+   "errors": 0,
+   "success": 0.35,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9473,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "vendor_check=true|task=giveway": {
+   "n": 43,
+   "ran": 35,
+   "errors": 3,
+   "success": 0.4571,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 94.21,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2185,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "vendor_check=true|task=goto": {
+   "n": 402,
+   "ran": 399,
+   "errors": 3,
+   "success": 0.2907,
+   "contacts": 44,
+   "runovers": 9,
+   "path_m": 562.02,
+   "phantom_stops": 6,
+   "phantom_per_50m": 0.5338,
+   "wiggles_per_m": 0.2358,
+   "false_hold": 52.0,
+   "min_clear": -1.0,
+   "spl": 0.3517,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "vendor_infl=0.16": {
+   "n": 585,
+   "ran": 550,
+   "errors": 9,
+   "success": 0.2945,
+   "contacts": 45,
+   "runovers": 9,
+   "path_m": 781.22,
+   "phantom_stops": 21,
+   "phantom_per_50m": 1.3441,
+   "wiggles_per_m": 0.4402,
+   "following": 0.5789,
+   "false_hold": 67.0,
+   "min_clear": -1.0,
+   "spl": 0.3504,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "vendor_infl=0.16|task=doorway": {
+   "n": 14,
+   "ran": 10,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 2.76,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.447,
+   "false_hold": 9.0,
+   "min_clear": 0.149,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": false
+   }
+  },
+  "vendor_infl=0.16|task=doorway/tight": {
+   "n": 15,
+   "ran": 12,
+   "errors": 0,
+   "success": 0.5,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 15.65,
+   "phantom_stops": 6,
+   "phantom_per_50m": 19.1693,
+   "wiggles_per_m": 0.1547,
+   "false_hold": 6.0,
+   "min_clear": 0.011,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": false,
+    "wiggle": true
+   }
+  },
+  "vendor_infl=0.16|task=explore": {
+   "n": 11,
+   "ran": 0,
+   "errors": 0,
+   "bars": {
+    "contacts": null,
+    "runovers": null
+   }
+  },
+  "vendor_infl=0.16|task=explore_go": {
+   "n": 11,
+   "ran": 11,
+   "errors": 0,
+   "success": 0.0,
+   "contacts": 1,
+   "runovers": 0,
+   "path_m": 3.53,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.0,
+   "false_hold": 0.0,
+   "min_clear": -0.076,
+   "spl": 0.0,
+   "bars": {
+    "contacts": false,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "vendor_infl=0.16|task=follow": {
+   "n": 69,
+   "ran": 63,
+   "errors": 3,
+   "success": 0.2698,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 103.05,
+   "phantom_stops": 9,
+   "phantom_per_50m": 4.3668,
+   "wiggles_per_m": 1.49,
+   "following": 0.4619,
+   "min_clear": 0.014,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "follow_following": false,
+    "phantom": false,
+    "wiggle": false
+   }
+  },
+  "vendor_infl=0.16|task=follow_to_table": {
+   "n": 20,
+   "ran": 20,
+   "errors": 0,
+   "success": 0.35,
+   "contacts": 0,
+   "runovers": null,
+   "path_m": 0.0,
+   "phantom_stops": null,
+   "phantom_per_50m": null,
+   "following": 0.9473,
+   "min_clear": -0.004,
+   "bars": {
+    "contacts": true,
+    "runovers": null
+   }
+  },
+  "vendor_infl=0.16|task=giveway": {
+   "n": 43,
+   "ran": 35,
+   "errors": 3,
+   "success": 0.4571,
+   "contacts": 0,
+   "runovers": 0,
+   "path_m": 94.21,
+   "phantom_stops": 0,
+   "phantom_per_50m": 0.0,
+   "wiggles_per_m": 0.2185,
+   "min_clear": 0.052,
+   "bars": {
+    "contacts": true,
+    "runovers": true,
+    "phantom": true,
+    "wiggle": true
+   }
+  },
+  "vendor_infl=0.16|task=goto": {
+   "n": 402,
+   "ran": 399,
+   "errors": 3,
+   "success": 0.2907,
+   "contacts": 44,
+   "runovers": 9,
+   "path_m": 562.02,
+   "phantom_stops": 6,
+   "phantom_per_50m": 0.5338,
+   "wiggles_per_m": 0.2358,
+   "false_hold": 52.0,
+   "min_clear": -1.0,
+   "spl": 0.3517,
+   "bars": {
+    "contacts": false,
+    "runovers": false,
+    "goto_success": false,
+    "phantom": true,
+    "wiggle": true
+   }
+  }
+ },
+ "hard_pass": false,
+ "soft_fail": [
+  "all:phantom",
+  "all:wiggle",
+  "task=doorway/tight:phantom",
+  "task=doorway:wiggle",
+  "task=follow:follow_following",
+  "task=follow:phantom",
+  "task=follow:wiggle",
+  "task=goto:goto_success"
+ ],
+ "n_rows": 585,
+ "clock_invalid": 1
+}

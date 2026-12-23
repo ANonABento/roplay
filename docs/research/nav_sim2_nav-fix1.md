@@ -72,13 +72,23 @@ take_spot. Rows: `mac_pp_rows.json`.
 
 Reading: the phantom stops come with people moving (follow / give-way) -- most likely WATCH_ACCUM's 0.4 s of old
 person points (a person who walked on still stands in the strip); NAVI_TURN's version here is the floor-watch-only
-one (the first, LiDAR-band one stopped 369 of 1197 goto turns: false holds, fixed before this run). Per-flag runs:
-see "Pending" below. Host note: follow_to_table succeeded 5/20 on the Spark vs 28/60 on the Mac (same code): the
+one (the first, LiDAR-band one stopped 369 of 1197 goto turns: false holds, fixed before this run). Two more paired runs on the same host and jobs:
+- **Defaults (all flags off) vs base: gate PASS** (no bucket worse; only follow_to_table moves: contacts 2 -> 1,
+  following 0.23 -> 0.43). `spark_compare_base_vs_defaults.txt`. This is the branch as it would merge.
+- **NAVI_TURN + TRAIL (no ACCUM) vs base: gate FAIL**, but the phantoms are gone (all 1.3 -> ~1.4; goto 0.80 -> 0.53;
+  follow 2.4 -> 4.4): **WATCH_ACCUM was the phantom source**. Totals: success 0.278 -> 0.295, contacts 58 -> 45,
+  run-overs 16 -> 9, follow contacts 3 -> 0, follow_to_table 0/20 -> 7/20 with 0 contacts. Fails on sub-buckets:
+  clutter=mid goto contacts 13 -> 22 / run-overs 0 -> 4, dark=low goto contacts 16 -> 26 / run-overs 3 -> 7, follow
+  wiggles (clutter=low 0.75 -> 1.69 /m). One repeat each: contacts move between scenes when a turn is stopped; needs
+  repeats >= 3 and a look at those rows before any flip. `spark_compare_base_vs_turn_trail.txt`. Host note: follow_to_table succeeded 5/20 on the Spark vs 28/60 on the Mac (same code): the
 coordinator's warning about hosts holds.
 
 ## Defaults I propose to flip
-- None yet. `ROPLAY_FOLLOW_TRAIL=1` for the follow-to-table demo only (with PP2 on the robot first).
-  `ROPLAY_NAV_NAVI_TURN` / `ROPLAY_NAV_WATCH_ACCUM`: see the A/B — not before their false holds are fixed.
+- None by default. For tomorrow's demo run only: `ROPLAY_FOLLOW_TRAIL=1` (follow through the door and round the
+  table; PP2 on the robot first) and the new `pp-spot` stage.
+- `ROPLAY_NAV_NAVI_TURN=1`: promising (run-overs 16 -> 9) but its gate fails on sub-buckets; keep off.
+- `ROPLAY_NAV_WATCH_ACCUM=1`: keep off (phantom stops x5 around people). A fix: accumulate only points that stay put
+  (static over the window), or leave thin legs to sim2-ownnav's map.
 - `ROPLAY_PP_END_FIX`: not needed by pp-spot (it doesn't use pingpong_table); leave off.
 
 ## Guesses

@@ -1,0 +1,32 @@
+3133 bucket x metric comparisons; 0 worse beyond noise
+  better all                                      contacts         58 -> 57
+  better brake=0.5                                contacts         58 -> 57
+  better brake=0.5|task=follow_to_table           contacts         2 -> 1
+  better brake=0.5|task=follow_to_table           following        0.2302 -> 0.4264
+  better brake=0.5|task=follow_to_table           min_clear        -1.0 -> -0.095
+  better cancel_brake=none                        contacts         58 -> 57
+  better cancel_brake=none|task=follow_to_table   contacts         2 -> 1
+  better cancel_brake=none|task=follow_to_table   following        0.2302 -> 0.4264
+  better cancel_brake=none|task=follow_to_table   min_clear        -1.0 -> -0.095
+  better latency=<=0.15                           contacts         58 -> 57
+  better latency=<=0.15|task=follow_to_table      contacts         2 -> 1
+  better latency=<=0.15|task=follow_to_table      following        0.2302 -> 0.4264
+  better latency=<=0.15|task=follow_to_table      min_clear        -1.0 -> -0.095
+  better lidar_scale=1                            contacts         58 -> 57
+  better lidar_scale=1|task=follow_to_table       contacts         2 -> 1
+  better lidar_scale=1|task=follow_to_table       following        0.2302 -> 0.4264
+  better lidar_scale=1|task=follow_to_table       min_clear        -1.0 -> -0.095
+  better navi_vx=none                             contacts         58 -> 57
+  better navi_vx=none|task=follow_to_table        contacts         2 -> 1
+  better navi_vx=none|task=follow_to_table        following        0.2302 -> 0.4264
+  better navi_vx=none|task=follow_to_table        min_clear        -1.0 -> -0.095
+  better noise=x1                                 contacts         58 -> 57
+  better noise=x1|task=follow_to_table            contacts         2 -> 1
+  better noise=x1|task=follow_to_table            following        0.2302 -> 0.4264
+  better noise=x1|task=follow_to_table            min_clear        -1.0 -> -0.095
+  better people=walkers                           contacts         58 -> 57
+  better people=walkers|task=follow_to_table      contacts         2 -> 1
+  better people=walkers|task=follow_to_table      following        0.2302 -> 0.4264
+  better people=walkers|task=follow_to_table      min_clear        -1.0 -> -0.095
+  better person_eyes=truth                        contacts         58 -> 57
+gate: PASS (hard bars FAIL)
