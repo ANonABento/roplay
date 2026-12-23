@@ -98,7 +98,7 @@ def person_embedding(pid: int, rng: np.random.Generator, rates: EmuRates = MEASU
         st.bases["common"] = _unit(np.random.default_rng(12345).normal(size=d))
     if pid not in st.bases:
         c = rates.base_cos
-        own = np.random.default_rng(1000 + pid).normal(size=d)
+        own = np.random.default_rng(1000 + pid if pid >= 0 else [7, -pid]).normal(size=d)  # (clutter: pid < 0)
         own = _unit(own - (own @ st.bases["common"]) * st.bases["common"])  # (orthogonal to the shared part: some
         #   pairs of people still look more alike than others, as own . own' varies ~ 1 / sqrt(d))
         st.bases[pid] = _unit(math.sqrt(c) * st.bases["common"] + math.sqrt(1 - c) * own)
