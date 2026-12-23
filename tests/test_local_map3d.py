@@ -201,3 +201,15 @@ def test_driven_cells_are_seen_free():
     assert 0.5 < sf.sum() * m.res ** 2 / (0.79 * 0.66) < 1.3
     on = m.seen_on(1.0, m.x0, m.y0, m.shape, m.res)
     assert (on == sf).all()
+
+
+def test_glass_and_thin_legs_hit_now_and_then_stay():
+    """A thing returning one sweep in three (glass at a grazing angle, a 1.2 cm tripod leg) while the other sweeps' rays
+    pass through it: kept (CARVE_GRACE_S), and it is an obstacle once hit twice."""
+    m = L.LocalMap3D()
+    leg = box_pts(1.5, 0.0, 0.006, 0.006, 0.0, 1.2, 0.01)
+    behind = box_pts(3.0, 0.0, 0.01, 0.02, 0.1, 1.0, 0.01)  # the wall straight behind it: every ray passes the leg
+    for k in range(30):
+        pts = np.vstack([behind, leg]) if k % 3 == 0 else behind
+        m.add(0.1 * k, (0, 0, 0), pts, LIDAR_O)
+    assert m.occupied(3.0, (0.30, 0.60))[tuple(m.cell(np.array([1.5, 0.0])))]  # (where the rays cross it)

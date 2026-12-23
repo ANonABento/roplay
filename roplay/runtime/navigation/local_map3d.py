@@ -57,6 +57,7 @@ Z_MAX = 2.0  # m over the floor: the top layer (the robot's crouched top 1.5-1.6
 #              is out)
 RECENTRE_M = 1.5  # m off the window's centre -> it moves (whole cells)
 HIT_MIN = 2  # frames a voxel must be hit (net of carves) to count
+CARVE_GRACE_S = 0.5  # s after a hit a voxel can't be carved (glass, thin legs: sim2-world's proposal, 0.3-0.5 s)
 HIT_CAP = 4  # the count's ceiling (a thing seen long is cleared by 3 carving frames, after a person walks off)
 DECAY_S = 30.0  # s a voxel stays occupied without a new hit (out of view: behind the base, beside it under the head's
 #                view -- a low box seen on the way in must still be there when the base turns beside it on the way out;
@@ -218,6 +219,10 @@ class LocalMap3D:
                 self._scratch[hit_flat] = True
                 carve_flat = carve_flat[~self._scratch[carve_flat]]
                 self._scratch[hit_flat] = False
+                # a voxel hit within CARVE_GRACE_S isn't carved: glass returns head-on and passes the grazing rays, a
+                # 1.2 cm tripod leg is hit one sweep in several (sim2-world's contacts); a person who walks off is
+                # cleared that much later
+                carve_flat = carve_flat[(t - self.hit_t.reshape(-1)[carve_flat]) >= CARVE_GRACE_S]
                 c[carve_flat] = np.maximum(c[carve_flat] - 1, 0)
             if len(hit_flat):
                 c[hit_flat] = np.minimum(c[hit_flat] + 1, HIT_CAP)
