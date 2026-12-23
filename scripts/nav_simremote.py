@@ -92,9 +92,10 @@ def run(h: dict, tag: str, jobs_file: str, workers: int, out: str, label: str, p
     rout = f"{code}/../{label}_out.json"
     rlog = f"{code}/../{label}.log"
     _put(h, jobs_file, rjobs)
-    cmd = (f"cd {code} && MUJOCO_GL=egl PYTHONHASHSEED=0 nohup {h['py']} scripts/nav_simbench.py --jobs {rjobs} "
-           f"--workers {workers} --clock lockstep --out {rout} {extra} < /dev/null > {rlog} 2>&1 & echo started")
-    # (stdin from /dev/null: else ssh waits for the background job to close it)
+    # (the whole backgrounded group's stdio redirected: a `cd && cmd > log &` list keeps ssh's own fds open and
+    # ssh waits for it to end)
+    cmd = (f"(cd {code} && MUJOCO_GL=egl PYTHONHASHSEED=0 nohup {h['py']} scripts/nav_simbench.py --jobs {rjobs} "
+           f"--workers {workers} --clock lockstep --out {rout} {extra}) < /dev/null > {rlog} 2>&1 & echo started")
     t0 = time.time()
     _ssh(h, f"rm -f {rout}; " + cmd)
     n = len(json.loads(Path(jobs_file).read_text()))
