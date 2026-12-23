@@ -124,6 +124,21 @@ TRUTH_LAT_PX = 1.7
 TRUTH_DROP_BY_RANGE = ((1.5, 0.14), (2.5, 0.12), (3.5, 0.33), (99.0, 0.37))  # (up to m, drop probability)
 
 
+# 12-22 (pp-predict): ROPLAY_TWIN_REAL_NOISE=3 -- today's detector (detect4: ROPLAY_BALL_DETECT2=1,multi,still_span,
+# bounce_slack; ~98 % in-play recall). Noise from the residuals of 23 real flights' robust physics fits (pp_1215, the
+# sightings the predictor kept; roplay.rally.flight_prior, docs/research/pp_1222_pp-predict.md): disparity robust sigma
+# 1.2 / 1.6 / 0.9 px at 0-1.5 / 1.5-2.5 / 2.5-3.5 m (D3_PX 1.5), lateral 1.2-1.6 px per axis (L3_PX 1.7, model 2's).
+# Against truth pass 2 the same sightings read 2.0-2.4 px, but that truth is itself a no-spin fit off SAM's own
+# disparity by 4-5 px (pp_detect_truth.md): an upper bound. 1 % of sightings are 8-15 px of disparity off (a wrong
+# right blob: pp-detect4 found 6 such fixes in ~700 in-play sightings). No range drops: detect4's in-play recall (98.7 /
+# 99.2 / 96.8 / 91.7 % by range) is at or above the twin tracker's own (99.5 / 88.8 / 81.8 / 88.9 %), so model 2's
+# drops (fitted to the old 73 % tracker) would make the twin's eye worse than the robot's.
+D3_PX = 1.5
+L3_PX = 1.7
+OUTLIER3_P = 0.01
+OUTLIER3_PX = (8.0, 15.0)
+
+
 def truth_drop(range_m: float) -> float:
     """TRUTH_DROP_BY_RANGE's drop probability for a sighting this far from the camera."""
     for up_to, p in TRUTH_DROP_BY_RANGE:
@@ -133,9 +148,10 @@ def truth_drop(range_m: float) -> float:
 
 
 def noise_model() -> int:
-    """0 off, 1 the 12-17 real-noise model, 2 the 12-18 truth-matched one (ROPLAY_TWIN_REAL_NOISE)."""
+    """0 off, 1 the 12-17 real-noise model, 2 the 12-18 truth-matched one, 3 the 12-22 detect4-matched one
+    (ROPLAY_TWIN_REAL_NOISE)."""
     v = os.environ.get("ROPLAY_TWIN_REAL_NOISE", "0")
-    return int(v) if v in ("1", "2") else 0
+    return int(v) if v in ("1", "2", "3") else 0
 
 
 class RenderedStereo:
@@ -159,7 +175,8 @@ class RenderedStereo:
         self.real_noise = os.environ.get("ROPLAY_TWIN_REAL_NOISE") == "1" if real_noise is None else real_noise
         # 12-18 (pp10-detect): ROPLAY_TWIN_REAL_NOISE=2: the truth-matched model (TRUTH_*) -- lateral 1.7 px, range drops
         self.truth_noise = noise_model() == 2 if real_noise is None else False
-        if self.truth_noise:
+        self.noise3 = noise_model() == 3 if real_noise is None else False  # 12-22 (pp-predict): D3_PX / L3_PX
+        if self.truth_noise or self.noise3:
             self.real_noise = True
         self.noise_rng = np.random.default_rng(seed + 7919)
         self.rng = np.random.default_rng(seed)
@@ -213,7 +230,12 @@ class RenderedStereo:
         n = self.noise_rng.normal(size=3)
         lat = n - (n @ e) * e
         lat_px = TRUTH_LAT_PX if getattr(self, "truth_noise", False) else REAL_NOISE_LAT_PX
-        d = lat * rng_m / f * lat_px + e * self.noise_rng.normal() * p[2] * rng_m / (f * B) * REAL_NOISE_D_PX
+        disp = self.noise_rng.normal() * REAL_NOISE_D_PX
+        if getattr(self, "noise3", False):
+            lat_px, disp = L3_PX, self.noise_rng.normal() * D3_PX
+            if self.noise_rng.random() < OUTLIER3_P:
+                disp = self.noise_rng.choice([-1.0, 1.0]) * self.noise_rng.uniform(*OUTLIER3_PX)
+        d = lat * rng_m / f * lat_px + e * disp * p[2] * rng_m / (f * B)
         return replace(o, pos_table_m=np.asarray(o.pos_table_m) + T[:3, :3] @ d)
 
 

@@ -1,0 +1,1495 @@
+{
+ "base": "spin:seg=1",
+ "rows": {
+  "real={prior}": {
+   "base": {
+    "all": {
+     "n": 409,
+     "flights": 27,
+     "no_crossing": 60,
+     "p50_cm": 11.5,
+     "p90_cm": 39.6,
+     "mean_cm": 16.3,
+     "share_10cm": 0.47,
+     "dt_p50_ms": 61.1
+    },
+    "per_flight": {
+     "flights": 27,
+     "mean_cm": 20.99,
+     "se_cm": 2.25
+    },
+    "by_lead": {
+     "0-0.1s": {
+      "n": 68,
+      "flights": 27,
+      "no_crossing": 3,
+      "p50_cm": 5.5,
+      "p90_cm": 30.4,
+      "mean_cm": 9.1,
+      "share_10cm": 0.8,
+      "dt_p50_ms": 14.6
+     },
+     "0.1-0.2s": {
+      "n": 68,
+      "flights": 26,
+      "no_crossing": 3,
+      "p50_cm": 7.2,
+      "p90_cm": 37.5,
+      "mean_cm": 13.5,
+      "share_10cm": 0.569,
+      "dt_p50_ms": 37.9
+     },
+     "0.2-0.3s": {
+      "n": 68,
+      "flights": 27,
+      "no_crossing": 4,
+      "p50_cm": 9.1,
+      "p90_cm": 43.3,
+      "mean_cm": 16.7,
+      "share_10cm": 0.547,
+      "dt_p50_ms": 46.7
+     },
+     "0.3-0.5s": {
+      "n": 118,
+      "flights": 26,
+      "no_crossing": 20,
+      "p50_cm": 16.6,
+      "p90_cm": 41.9,
+      "mean_cm": 21.1,
+      "share_10cm": 0.255,
+      "dt_p50_ms": 125.5
+     },
+     "0.5-0.8s": {
+      "n": 72,
+      "flights": 19,
+      "no_crossing": 21,
+      "p50_cm": 14.3,
+      "p90_cm": 33.4,
+      "mean_cm": 16.7,
+      "share_10cm": 0.294,
+      "dt_p50_ms": 149.6
+     },
+     "0.8-1.5s": {
+      "n": 15,
+      "flights": 4,
+      "no_crossing": 9,
+      "p50_cm": 32.6,
+      "p90_cm": 55.6,
+      "mean_cm": 35.7,
+      "share_10cm": 0.0,
+      "dt_p50_ms": 492.5
+     }
+    },
+    "by_phase": {
+     "before_net": {
+      "n": 48,
+      "flights": 9,
+      "no_crossing": 14,
+      "p50_cm": 27.4,
+      "p90_cm": 43.7,
+      "mean_cm": 25.5,
+      "share_10cm": 0.176,
+      "dt_p50_ms": 147.3
+     },
+     "before_bounce": {
+      "n": 151,
+      "flights": 22,
+      "no_crossing": 30,
+      "p50_cm": 14.7,
+      "p90_cm": 42.2,
+      "mean_cm": 19.0,
+      "share_10cm": 0.331,
+      "dt_p50_ms": 88.3
+     },
+     "after_bounce": {
+      "n": 210,
+      "flights": 27,
+      "no_crossing": 16,
+      "p50_cm": 7.2,
+      "p90_cm": 29.9,
+      "mean_cm": 12.9,
+      "share_10cm": 0.608,
+      "dt_p50_ms": 27.1
+     }
+    },
+    "by_seen": {
+     "2": {
+      "n": 35,
+      "flights": 27,
+      "no_crossing": 12,
+      "p50_cm": 24.1,
+      "p90_cm": 45.1,
+      "mean_cm": 26.8,
+      "share_10cm": 0.174,
+      "dt_p50_ms": 173.7
+     },
+     "3": {
+      "n": 32,
+      "flights": 27,
+      "no_crossing": 10,
+      "p50_cm": 20.8,
+      "p90_cm": 43.5,
+      "mean_cm": 25.5,
+      "share_10cm": 0.136,
+      "dt_p50_ms": 191.5
+     },
+     "4": {
+      "n": 31,
+      "flights": 27,
+      "no_crossing": 12,
+      "p50_cm": 22.9,
+      "p90_cm": 44.2,
+      "mean_cm": 23.8,
+      "share_10cm": 0.158,
+      "dt_p50_ms": 123.4
+     },
+     "5-6": {
+      "n": 60,
+      "flights": 27,
+      "no_crossing": 19,
+      "p50_cm": 19.5,
+      "p90_cm": 35.4,
+      "mean_cm": 22.5,
+      "share_10cm": 0.195,
+      "dt_p50_ms": 164.3
+     },
+     "7-9": {
+      "n": 75,
+      "flights": 26,
+      "no_crossing": 5,
+      "p50_cm": 12.1,
+      "p90_cm": 33.1,
+      "mean_cm": 15.9,
+      "share_10cm": 0.429,
+      "dt_p50_ms": 58.0
+     },
+     "10-98": {
+      "n": 176,
+      "flights": 23,
+      "no_crossing": 2,
+      "p50_cm": 6.8,
+      "p90_cm": 37.9,
+      "mean_cm": 11.5,
+      "share_10cm": 0.667,
+      "dt_p50_ms": 30.0
+     }
+    },
+    "phase_x_lead": {
+     "before_net": {
+      "0.3-0.5s": {
+       "n": 10,
+       "flights": 4,
+       "no_crossing": 0,
+       "p50_cm": 37.6,
+       "p90_cm": 43.9,
+       "mean_cm": 35.8,
+       "share_10cm": 0.0,
+       "dt_p50_ms": 170.9
+      },
+      "0.5-0.8s": {
+       "n": 28,
+       "flights": 7,
+       "no_crossing": 9,
+       "p50_cm": 12.4,
+       "p90_cm": 29.7,
+       "mean_cm": 16.4,
+       "share_10cm": 0.316,
+       "dt_p50_ms": 73.7
+      },
+      "0.8-1.5s": {
+       "n": 10,
+       "flights": 3,
+       "no_crossing": 5,
+       "p50_cm": 37.0,
+       "p90_cm": 57.9,
+       "mean_cm": 39.1,
+       "share_10cm": 0.0,
+       "dt_p50_ms": 501.5
+      }
+     },
+     "before_bounce": {
+      "0-0.1s": {
+       "n": 2,
+       "flights": 2,
+       "no_crossing": 0,
+       "p50_cm": 38.8,
+       "p90_cm": 39.3,
+       "mean_cm": 38.8,
+       "share_10cm": 0.0,
+       "dt_p50_ms": 42.1
+      },
+      "0.1-0.2s": {
+       "n": 12,
+       "flights": 5,
+       "no_crossing": 0,
+       "p50_cm": 37.2,
+       "p90_cm": 46.0,
+       "mean_cm": 30.2,
+       "share_10cm": 0.333,
+       "dt_p50_ms": 76.2
+      },
+      "0.2-0.3s": {
+       "n": 22,
+       "flights": 9,
+       "no_crossing": 0,
+       "p50_cm": 12.0,
+       "p90_cm": 44.5,
+       "mean_cm": 19.6,
+       "share_10cm": 0.409,
+       "dt_p50_ms": 70.2
+      },
+      "0.3-0.5s": {
+       "n": 66,
+       "flights": 19,
+       "no_crossing": 14,
+       "p50_cm": 14.4,
+       "p90_cm": 28.2,
+       "mean_cm": 16.8,
+       "share_10cm": 0.346,
+       "dt_p50_ms": 115.0
+      },
+      "0.5-0.8s": {
+       "n": 44,
+       "flights": 14,
+       "no_crossing": 12,
+       "p50_cm": 15.1,
+       "p90_cm": 33.1,
+       "mean_cm": 16.9,
+       "share_10cm": 0.281,
+       "dt_p50_ms": 180.6
+      },
+      "0.8-1.5s": {
+       "n": 5,
+       "flights": 1,
+       "no_crossing": 4,
+       "p50_cm": 18.6,
+       "p90_cm": 18.6,
+       "mean_cm": 18.6,
+       "share_10cm": 0.0,
+       "dt_p50_ms": 345.0
+      }
+     },
+     "after_bounce": {
+      "0-0.1s": {
+       "n": 66,
+       "flights": 27,
+       "no_crossing": 3,
+       "p50_cm": 4.8,
+       "p90_cm": 17.4,
+       "mean_cm": 8.2,
+       "share_10cm": 0.825,
+       "dt_p50_ms": 14.6
+      },
+      "0.1-0.2s": {
+       "n": 56,
+       "flights": 23,
+       "no_crossing": 3,
+       "p50_cm": 5.9,
+       "p90_cm": 20.8,
+       "mean_cm": 9.7,
+       "share_10cm": 0.623,
+       "dt_p50_ms": 24.5
+      },
+      "0.2-0.3s": {
+       "n": 46,
+       "flights": 19,
+       "no_crossing": 4,
+       "p50_cm": 7.9,
+       "p90_cm": 25.3,
+       "mean_cm": 15.1,
+       "share_10cm": 0.619,
+       "dt_p50_ms": 40.9
+      },
+      "0.3-0.5s": {
+       "n": 42,
+       "flights": 13,
+       "no_crossing": 6,
+       "p50_cm": 17.0,
+       "p90_cm": 43.0,
+       "mean_cm": 23.3,
+       "share_10cm": 0.194,
+       "dt_p50_ms": 127.0
+      }
+     }
+    },
+    "first_scored": {
+     "first": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 7,
+      "p50_cm": 21.8,
+      "p90_cm": 44.4,
+      "mean_cm": 24.4,
+      "share_10cm": 0.2,
+      "dt_p50_ms": 158.1,
+      "lead_p50_s": 0.53
+     },
+     "seen_2": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 7,
+      "p50_cm": 21.8,
+      "p90_cm": 44.4,
+      "mean_cm": 24.4,
+      "share_10cm": 0.2,
+      "dt_p50_ms": 158.1,
+      "lead_p50_s": 0.53
+     },
+     "seen_3": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 7,
+      "p50_cm": 20.8,
+      "p90_cm": 44.0,
+      "mean_cm": 25.4,
+      "share_10cm": 0.15,
+      "dt_p50_ms": 197.9,
+      "lead_p50_s": 0.497
+     },
+     "seen_4": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 10,
+      "p50_cm": 22.9,
+      "p90_cm": 39.7,
+      "mean_cm": 23.3,
+      "share_10cm": 0.118,
+      "dt_p50_ms": 131.3,
+      "lead_p50_s": 0.46
+     },
+     "seen_6": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 7,
+      "p50_cm": 16.4,
+      "p90_cm": 28.8,
+      "mean_cm": 17.8,
+      "share_10cm": 0.25,
+      "dt_p50_ms": 160.2,
+      "lead_p50_s": 0.393
+     }
+    }
+   },
+   "cand": {
+    "all": {
+     "n": 409,
+     "flights": 27,
+     "no_crossing": 49,
+     "p50_cm": 10.2,
+     "p90_cm": 38.5,
+     "mean_cm": 15.7,
+     "share_10cm": 0.492,
+     "dt_p50_ms": 44.0
+    },
+    "per_flight": {
+     "flights": 27,
+     "mean_cm": 19.7,
+     "se_cm": 2.39
+    },
+    "by_lead": {
+     "0-0.1s": {
+      "n": 68,
+      "flights": 27,
+      "no_crossing": 4,
+      "p50_cm": 4.9,
+      "p90_cm": 30.7,
+      "mean_cm": 9.1,
+      "share_10cm": 0.812,
+      "dt_p50_ms": 12.3
+     },
+     "0.1-0.2s": {
+      "n": 68,
+      "flights": 26,
+      "no_crossing": 3,
+      "p50_cm": 8.0,
+      "p90_cm": 37.1,
+      "mean_cm": 12.8,
+      "share_10cm": 0.6,
+      "dt_p50_ms": 20.9
+     },
+     "0.2-0.3s": {
+      "n": 68,
+      "flights": 27,
+      "no_crossing": 3,
+      "p50_cm": 10.4,
+      "p90_cm": 43.6,
+      "mean_cm": 16.8,
+      "share_10cm": 0.477,
+      "dt_p50_ms": 35.2
+     },
+     "0.3-0.5s": {
+      "n": 118,
+      "flights": 26,
+      "no_crossing": 13,
+      "p50_cm": 15.9,
+      "p90_cm": 43.2,
+      "mean_cm": 20.1,
+      "share_10cm": 0.305,
+      "dt_p50_ms": 85.4
+     },
+     "0.5-0.8s": {
+      "n": 72,
+      "flights": 19,
+      "no_crossing": 17,
+      "p50_cm": 12.5,
+      "p90_cm": 31.5,
+      "mean_cm": 14.8,
+      "share_10cm": 0.418,
+      "dt_p50_ms": 92.8
+     },
+     "0.8-1.5s": {
+      "n": 15,
+      "flights": 4,
+      "no_crossing": 9,
+      "p50_cm": 33.5,
+      "p90_cm": 55.6,
+      "mean_cm": 36.7,
+      "share_10cm": 0.0,
+      "dt_p50_ms": 501.8
+     }
+    },
+    "by_phase": {
+     "before_net": {
+      "n": 48,
+      "flights": 9,
+      "no_crossing": 13,
+      "p50_cm": 23.9,
+      "p90_cm": 44.5,
+      "mean_cm": 25.8,
+      "share_10cm": 0.143,
+      "dt_p50_ms": 142.4
+     },
+     "before_bounce": {
+      "n": 151,
+      "flights": 22,
+      "no_crossing": 21,
+      "p50_cm": 12.5,
+      "p90_cm": 42.7,
+      "mean_cm": 17.7,
+      "share_10cm": 0.408,
+      "dt_p50_ms": 65.7
+     },
+     "after_bounce": {
+      "n": 210,
+      "flights": 27,
+      "no_crossing": 15,
+      "p50_cm": 7.0,
+      "p90_cm": 29.9,
+      "mean_cm": 12.5,
+      "share_10cm": 0.61,
+      "dt_p50_ms": 20.2
+     }
+    },
+    "by_seen": {
+     "2": {
+      "n": 35,
+      "flights": 27,
+      "no_crossing": 12,
+      "p50_cm": 24.1,
+      "p90_cm": 45.1,
+      "mean_cm": 26.8,
+      "share_10cm": 0.174,
+      "dt_p50_ms": 173.7
+     },
+     "3": {
+      "n": 32,
+      "flights": 27,
+      "no_crossing": 10,
+      "p50_cm": 20.8,
+      "p90_cm": 43.5,
+      "mean_cm": 25.5,
+      "share_10cm": 0.136,
+      "dt_p50_ms": 191.5
+     },
+     "4": {
+      "n": 31,
+      "flights": 27,
+      "no_crossing": 8,
+      "p50_cm": 23.9,
+      "p90_cm": 41.1,
+      "mean_cm": 23.6,
+      "share_10cm": 0.174,
+      "dt_p50_ms": 188.4
+     },
+     "5-6": {
+      "n": 60,
+      "flights": 27,
+      "no_crossing": 12,
+      "p50_cm": 18.4,
+      "p90_cm": 31.4,
+      "mean_cm": 21.2,
+      "share_10cm": 0.229,
+      "dt_p50_ms": 131.6
+     },
+     "7-9": {
+      "n": 75,
+      "flights": 26,
+      "no_crossing": 4,
+      "p50_cm": 11.4,
+      "p90_cm": 35.7,
+      "mean_cm": 15.3,
+      "share_10cm": 0.38,
+      "dt_p50_ms": 51.5
+     },
+     "10-98": {
+      "n": 176,
+      "flights": 23,
+      "no_crossing": 3,
+      "p50_cm": 6.0,
+      "p90_cm": 37.2,
+      "mean_cm": 10.6,
+      "share_10cm": 0.74,
+      "dt_p50_ms": 20.1
+     }
+    },
+    "phase_x_lead": {
+     "before_net": {
+      "0.3-0.5s": {
+       "n": 10,
+       "flights": 4,
+       "no_crossing": 0,
+       "p50_cm": 36.7,
+       "p90_cm": 45.1,
+       "mean_cm": 36.6,
+       "share_10cm": 0.0,
+       "dt_p50_ms": 142.4
+      },
+      "0.5-0.8s": {
+       "n": 28,
+       "flights": 7,
+       "no_crossing": 8,
+       "p50_cm": 14.6,
+       "p90_cm": 29.2,
+       "mean_cm": 17.0,
+       "share_10cm": 0.25,
+       "dt_p50_ms": 102.3
+      },
+      "0.8-1.5s": {
+       "n": 10,
+       "flights": 3,
+       "no_crossing": 5,
+       "p50_cm": 38.2,
+       "p90_cm": 57.9,
+       "mean_cm": 39.5,
+       "share_10cm": 0.0,
+       "dt_p50_ms": 520.1
+      }
+     },
+     "before_bounce": {
+      "0-0.1s": {
+       "n": 2,
+       "flights": 2,
+       "no_crossing": 0,
+       "p50_cm": 38.3,
+       "p90_cm": 38.6,
+       "mean_cm": 38.3,
+       "share_10cm": 0.0,
+       "dt_p50_ms": 37.3
+      },
+      "0.1-0.2s": {
+       "n": 12,
+       "flights": 5,
+       "no_crossing": 0,
+       "p50_cm": 37.0,
+       "p90_cm": 46.6,
+       "mean_cm": 29.8,
+       "share_10cm": 0.333,
+       "dt_p50_ms": 56.9
+      },
+      "0.2-0.3s": {
+       "n": 22,
+       "flights": 9,
+       "no_crossing": 0,
+       "p50_cm": 11.3,
+       "p90_cm": 45.3,
+       "mean_cm": 19.4,
+       "share_10cm": 0.455,
+       "dt_p50_ms": 28.8
+      },
+      "0.3-0.5s": {
+       "n": 66,
+       "flights": 19,
+       "no_crossing": 8,
+       "p50_cm": 12.3,
+       "p90_cm": 35.8,
+       "mean_cm": 16.3,
+       "share_10cm": 0.362,
+       "dt_p50_ms": 77.2
+      },
+      "0.5-0.8s": {
+       "n": 44,
+       "flights": 14,
+       "no_crossing": 9,
+       "p50_cm": 9.0,
+       "p90_cm": 31.4,
+       "mean_cm": 13.5,
+       "share_10cm": 0.514,
+       "dt_p50_ms": 83.4
+      },
+      "0.8-1.5s": {
+       "n": 5,
+       "flights": 1,
+       "no_crossing": 4,
+       "p50_cm": 22.6,
+       "p90_cm": 22.6,
+       "mean_cm": 22.6,
+       "share_10cm": 0.0,
+       "dt_p50_ms": 360.3
+      }
+     },
+     "after_bounce": {
+      "0-0.1s": {
+       "n": 66,
+       "flights": 27,
+       "no_crossing": 4,
+       "p50_cm": 4.6,
+       "p90_cm": 17.1,
+       "mean_cm": 8.1,
+       "share_10cm": 0.839,
+       "dt_p50_ms": 12.3
+      },
+      "0.1-0.2s": {
+       "n": 56,
+       "flights": 23,
+       "no_crossing": 3,
+       "p50_cm": 6.8,
+       "p90_cm": 17.6,
+       "mean_cm": 9.0,
+       "share_10cm": 0.66,
+       "dt_p50_ms": 16.4
+      },
+      "0.2-0.3s": {
+       "n": 46,
+       "flights": 19,
+       "no_crossing": 3,
+       "p50_cm": 10.3,
+       "p90_cm": 30.1,
+       "mean_cm": 15.5,
+       "share_10cm": 0.488,
+       "dt_p50_ms": 38.0
+      },
+      "0.3-0.5s": {
+       "n": 42,
+       "flights": 13,
+       "no_crossing": 5,
+       "p50_cm": 14.8,
+       "p90_cm": 40.4,
+       "mean_cm": 21.6,
+       "share_10cm": 0.297,
+       "dt_p50_ms": 89.7
+      }
+     }
+    },
+    "first_scored": {
+     "first": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 7,
+      "p50_cm": 21.8,
+      "p90_cm": 44.4,
+      "mean_cm": 24.4,
+      "share_10cm": 0.2,
+      "dt_p50_ms": 158.1,
+      "lead_p50_s": 0.53
+     },
+     "seen_2": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 7,
+      "p50_cm": 21.8,
+      "p90_cm": 44.4,
+      "mean_cm": 24.4,
+      "share_10cm": 0.2,
+      "dt_p50_ms": 158.1,
+      "lead_p50_s": 0.53
+     },
+     "seen_3": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 7,
+      "p50_cm": 20.8,
+      "p90_cm": 44.0,
+      "mean_cm": 25.4,
+      "share_10cm": 0.15,
+      "dt_p50_ms": 197.9,
+      "lead_p50_s": 0.497
+     },
+     "seen_4": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 6,
+      "p50_cm": 23.9,
+      "p90_cm": 38.2,
+      "mean_cm": 23.4,
+      "share_10cm": 0.143,
+      "dt_p50_ms": 211.6,
+      "lead_p50_s": 0.46
+     },
+     "seen_6": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 3,
+      "p50_cm": 16.2,
+      "p90_cm": 29.0,
+      "mean_cm": 17.2,
+      "share_10cm": 0.292,
+      "dt_p50_ms": 131.6,
+      "lead_p50_s": 0.393
+     }
+    }
+   },
+   "paired": {
+    "flights": 27,
+    "diff_cm": -1.3,
+    "se_cm": 0.49,
+    "better": 15,
+    "worse": 4
+   }
+  },
+  "real={prior},learn=1": {
+   "base": {
+    "all": {
+     "n": 409,
+     "flights": 27,
+     "no_crossing": 60,
+     "p50_cm": 11.5,
+     "p90_cm": 39.6,
+     "mean_cm": 16.3,
+     "share_10cm": 0.47,
+     "dt_p50_ms": 61.1
+    },
+    "per_flight": {
+     "flights": 27,
+     "mean_cm": 20.99,
+     "se_cm": 2.25
+    },
+    "by_lead": {
+     "0-0.1s": {
+      "n": 68,
+      "flights": 27,
+      "no_crossing": 3,
+      "p50_cm": 5.5,
+      "p90_cm": 30.4,
+      "mean_cm": 9.1,
+      "share_10cm": 0.8,
+      "dt_p50_ms": 14.6
+     },
+     "0.1-0.2s": {
+      "n": 68,
+      "flights": 26,
+      "no_crossing": 3,
+      "p50_cm": 7.2,
+      "p90_cm": 37.5,
+      "mean_cm": 13.5,
+      "share_10cm": 0.569,
+      "dt_p50_ms": 37.9
+     },
+     "0.2-0.3s": {
+      "n": 68,
+      "flights": 27,
+      "no_crossing": 4,
+      "p50_cm": 9.1,
+      "p90_cm": 43.3,
+      "mean_cm": 16.7,
+      "share_10cm": 0.547,
+      "dt_p50_ms": 46.7
+     },
+     "0.3-0.5s": {
+      "n": 118,
+      "flights": 26,
+      "no_crossing": 20,
+      "p50_cm": 16.6,
+      "p90_cm": 41.9,
+      "mean_cm": 21.1,
+      "share_10cm": 0.255,
+      "dt_p50_ms": 125.5
+     },
+     "0.5-0.8s": {
+      "n": 72,
+      "flights": 19,
+      "no_crossing": 21,
+      "p50_cm": 14.3,
+      "p90_cm": 33.4,
+      "mean_cm": 16.7,
+      "share_10cm": 0.294,
+      "dt_p50_ms": 149.6
+     },
+     "0.8-1.5s": {
+      "n": 15,
+      "flights": 4,
+      "no_crossing": 9,
+      "p50_cm": 32.6,
+      "p90_cm": 55.6,
+      "mean_cm": 35.7,
+      "share_10cm": 0.0,
+      "dt_p50_ms": 492.5
+     }
+    },
+    "by_phase": {
+     "before_net": {
+      "n": 48,
+      "flights": 9,
+      "no_crossing": 14,
+      "p50_cm": 27.4,
+      "p90_cm": 43.7,
+      "mean_cm": 25.5,
+      "share_10cm": 0.176,
+      "dt_p50_ms": 147.3
+     },
+     "before_bounce": {
+      "n": 151,
+      "flights": 22,
+      "no_crossing": 30,
+      "p50_cm": 14.7,
+      "p90_cm": 42.2,
+      "mean_cm": 19.0,
+      "share_10cm": 0.331,
+      "dt_p50_ms": 88.3
+     },
+     "after_bounce": {
+      "n": 210,
+      "flights": 27,
+      "no_crossing": 16,
+      "p50_cm": 7.2,
+      "p90_cm": 29.9,
+      "mean_cm": 12.9,
+      "share_10cm": 0.608,
+      "dt_p50_ms": 27.1
+     }
+    },
+    "by_seen": {
+     "2": {
+      "n": 35,
+      "flights": 27,
+      "no_crossing": 12,
+      "p50_cm": 24.1,
+      "p90_cm": 45.1,
+      "mean_cm": 26.8,
+      "share_10cm": 0.174,
+      "dt_p50_ms": 173.7
+     },
+     "3": {
+      "n": 32,
+      "flights": 27,
+      "no_crossing": 10,
+      "p50_cm": 20.8,
+      "p90_cm": 43.5,
+      "mean_cm": 25.5,
+      "share_10cm": 0.136,
+      "dt_p50_ms": 191.5
+     },
+     "4": {
+      "n": 31,
+      "flights": 27,
+      "no_crossing": 12,
+      "p50_cm": 22.9,
+      "p90_cm": 44.2,
+      "mean_cm": 23.8,
+      "share_10cm": 0.158,
+      "dt_p50_ms": 123.4
+     },
+     "5-6": {
+      "n": 60,
+      "flights": 27,
+      "no_crossing": 19,
+      "p50_cm": 19.5,
+      "p90_cm": 35.4,
+      "mean_cm": 22.5,
+      "share_10cm": 0.195,
+      "dt_p50_ms": 164.3
+     },
+     "7-9": {
+      "n": 75,
+      "flights": 26,
+      "no_crossing": 5,
+      "p50_cm": 12.1,
+      "p90_cm": 33.1,
+      "mean_cm": 15.9,
+      "share_10cm": 0.429,
+      "dt_p50_ms": 58.0
+     },
+     "10-98": {
+      "n": 176,
+      "flights": 23,
+      "no_crossing": 2,
+      "p50_cm": 6.8,
+      "p90_cm": 37.9,
+      "mean_cm": 11.5,
+      "share_10cm": 0.667,
+      "dt_p50_ms": 30.0
+     }
+    },
+    "phase_x_lead": {
+     "before_net": {
+      "0.3-0.5s": {
+       "n": 10,
+       "flights": 4,
+       "no_crossing": 0,
+       "p50_cm": 37.6,
+       "p90_cm": 43.9,
+       "mean_cm": 35.8,
+       "share_10cm": 0.0,
+       "dt_p50_ms": 170.9
+      },
+      "0.5-0.8s": {
+       "n": 28,
+       "flights": 7,
+       "no_crossing": 9,
+       "p50_cm": 12.4,
+       "p90_cm": 29.7,
+       "mean_cm": 16.4,
+       "share_10cm": 0.316,
+       "dt_p50_ms": 73.7
+      },
+      "0.8-1.5s": {
+       "n": 10,
+       "flights": 3,
+       "no_crossing": 5,
+       "p50_cm": 37.0,
+       "p90_cm": 57.9,
+       "mean_cm": 39.1,
+       "share_10cm": 0.0,
+       "dt_p50_ms": 501.5
+      }
+     },
+     "before_bounce": {
+      "0-0.1s": {
+       "n": 2,
+       "flights": 2,
+       "no_crossing": 0,
+       "p50_cm": 38.8,
+       "p90_cm": 39.3,
+       "mean_cm": 38.8,
+       "share_10cm": 0.0,
+       "dt_p50_ms": 42.1
+      },
+      "0.1-0.2s": {
+       "n": 12,
+       "flights": 5,
+       "no_crossing": 0,
+       "p50_cm": 37.2,
+       "p90_cm": 46.0,
+       "mean_cm": 30.2,
+       "share_10cm": 0.333,
+       "dt_p50_ms": 76.2
+      },
+      "0.2-0.3s": {
+       "n": 22,
+       "flights": 9,
+       "no_crossing": 0,
+       "p50_cm": 12.0,
+       "p90_cm": 44.5,
+       "mean_cm": 19.6,
+       "share_10cm": 0.409,
+       "dt_p50_ms": 70.2
+      },
+      "0.3-0.5s": {
+       "n": 66,
+       "flights": 19,
+       "no_crossing": 14,
+       "p50_cm": 14.4,
+       "p90_cm": 28.2,
+       "mean_cm": 16.8,
+       "share_10cm": 0.346,
+       "dt_p50_ms": 115.0
+      },
+      "0.5-0.8s": {
+       "n": 44,
+       "flights": 14,
+       "no_crossing": 12,
+       "p50_cm": 15.1,
+       "p90_cm": 33.1,
+       "mean_cm": 16.9,
+       "share_10cm": 0.281,
+       "dt_p50_ms": 180.6
+      },
+      "0.8-1.5s": {
+       "n": 5,
+       "flights": 1,
+       "no_crossing": 4,
+       "p50_cm": 18.6,
+       "p90_cm": 18.6,
+       "mean_cm": 18.6,
+       "share_10cm": 0.0,
+       "dt_p50_ms": 345.0
+      }
+     },
+     "after_bounce": {
+      "0-0.1s": {
+       "n": 66,
+       "flights": 27,
+       "no_crossing": 3,
+       "p50_cm": 4.8,
+       "p90_cm": 17.4,
+       "mean_cm": 8.2,
+       "share_10cm": 0.825,
+       "dt_p50_ms": 14.6
+      },
+      "0.1-0.2s": {
+       "n": 56,
+       "flights": 23,
+       "no_crossing": 3,
+       "p50_cm": 5.9,
+       "p90_cm": 20.8,
+       "mean_cm": 9.7,
+       "share_10cm": 0.623,
+       "dt_p50_ms": 24.5
+      },
+      "0.2-0.3s": {
+       "n": 46,
+       "flights": 19,
+       "no_crossing": 4,
+       "p50_cm": 7.9,
+       "p90_cm": 25.3,
+       "mean_cm": 15.1,
+       "share_10cm": 0.619,
+       "dt_p50_ms": 40.9
+      },
+      "0.3-0.5s": {
+       "n": 42,
+       "flights": 13,
+       "no_crossing": 6,
+       "p50_cm": 17.0,
+       "p90_cm": 43.0,
+       "mean_cm": 23.3,
+       "share_10cm": 0.194,
+       "dt_p50_ms": 127.0
+      }
+     }
+    },
+    "first_scored": {
+     "first": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 7,
+      "p50_cm": 21.8,
+      "p90_cm": 44.4,
+      "mean_cm": 24.4,
+      "share_10cm": 0.2,
+      "dt_p50_ms": 158.1,
+      "lead_p50_s": 0.53
+     },
+     "seen_2": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 7,
+      "p50_cm": 21.8,
+      "p90_cm": 44.4,
+      "mean_cm": 24.4,
+      "share_10cm": 0.2,
+      "dt_p50_ms": 158.1,
+      "lead_p50_s": 0.53
+     },
+     "seen_3": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 7,
+      "p50_cm": 20.8,
+      "p90_cm": 44.0,
+      "mean_cm": 25.4,
+      "share_10cm": 0.15,
+      "dt_p50_ms": 197.9,
+      "lead_p50_s": 0.497
+     },
+     "seen_4": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 10,
+      "p50_cm": 22.9,
+      "p90_cm": 39.7,
+      "mean_cm": 23.3,
+      "share_10cm": 0.118,
+      "dt_p50_ms": 131.3,
+      "lead_p50_s": 0.46
+     },
+     "seen_6": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 7,
+      "p50_cm": 16.4,
+      "p90_cm": 28.8,
+      "mean_cm": 17.8,
+      "share_10cm": 0.25,
+      "dt_p50_ms": 160.2,
+      "lead_p50_s": 0.393
+     }
+    }
+   },
+   "cand": {
+    "all": {
+     "n": 409,
+     "flights": 27,
+     "no_crossing": 48,
+     "p50_cm": 9.8,
+     "p90_cm": 38.6,
+     "mean_cm": 15.7,
+     "share_10cm": 0.501,
+     "dt_p50_ms": 42.5
+    },
+    "per_flight": {
+     "flights": 27,
+     "mean_cm": 19.6,
+     "se_cm": 2.41
+    },
+    "by_lead": {
+     "0-0.1s": {
+      "n": 68,
+      "flights": 27,
+      "no_crossing": 4,
+      "p50_cm": 4.2,
+      "p90_cm": 30.8,
+      "mean_cm": 8.8,
+      "share_10cm": 0.828,
+      "dt_p50_ms": 12.0
+     },
+     "0.1-0.2s": {
+      "n": 68,
+      "flights": 26,
+      "no_crossing": 3,
+      "p50_cm": 6.8,
+      "p90_cm": 37.2,
+      "mean_cm": 12.5,
+      "share_10cm": 0.615,
+      "dt_p50_ms": 19.0
+     },
+     "0.2-0.3s": {
+      "n": 68,
+      "flights": 27,
+      "no_crossing": 3,
+      "p50_cm": 9.0,
+      "p90_cm": 42.3,
+      "mean_cm": 16.5,
+      "share_10cm": 0.538,
+      "dt_p50_ms": 38.2
+     },
+     "0.3-0.5s": {
+      "n": 118,
+      "flights": 26,
+      "no_crossing": 13,
+      "p50_cm": 15.7,
+      "p90_cm": 42.5,
+      "mean_cm": 20.2,
+      "share_10cm": 0.314,
+      "dt_p50_ms": 82.1
+     },
+     "0.5-0.8s": {
+      "n": 72,
+      "flights": 19,
+      "no_crossing": 16,
+      "p50_cm": 12.7,
+      "p90_cm": 30.9,
+      "mean_cm": 15.5,
+      "share_10cm": 0.357,
+      "dt_p50_ms": 105.9
+     },
+     "0.8-1.5s": {
+      "n": 15,
+      "flights": 4,
+      "no_crossing": 9,
+      "p50_cm": 33.6,
+      "p90_cm": 55.9,
+      "mean_cm": 36.9,
+      "share_10cm": 0.0,
+      "dt_p50_ms": 501.8
+     }
+    },
+    "by_phase": {
+     "before_net": {
+      "n": 48,
+      "flights": 9,
+      "no_crossing": 12,
+      "p50_cm": 23.5,
+      "p90_cm": 44.0,
+      "mean_cm": 26.6,
+      "share_10cm": 0.056,
+      "dt_p50_ms": 146.8
+     },
+     "before_bounce": {
+      "n": 151,
+      "flights": 22,
+      "no_crossing": 21,
+      "p50_cm": 13.8,
+      "p90_cm": 42.1,
+      "mean_cm": 17.8,
+      "share_10cm": 0.408,
+      "dt_p50_ms": 64.8
+     },
+     "after_bounce": {
+      "n": 210,
+      "flights": 27,
+      "no_crossing": 15,
+      "p50_cm": 6.5,
+      "p90_cm": 31.2,
+      "mean_cm": 12.3,
+      "share_10cm": 0.646,
+      "dt_p50_ms": 20.1
+     }
+    },
+    "by_seen": {
+     "2": {
+      "n": 35,
+      "flights": 27,
+      "no_crossing": 12,
+      "p50_cm": 24.0,
+      "p90_cm": 45.1,
+      "mean_cm": 26.9,
+      "share_10cm": 0.174,
+      "dt_p50_ms": 174.0
+     },
+     "3": {
+      "n": 32,
+      "flights": 27,
+      "no_crossing": 10,
+      "p50_cm": 22.0,
+      "p90_cm": 46.3,
+      "mean_cm": 26.2,
+      "share_10cm": 0.136,
+      "dt_p50_ms": 197.6
+     },
+     "4": {
+      "n": 31,
+      "flights": 27,
+      "no_crossing": 7,
+      "p50_cm": 23.3,
+      "p90_cm": 40.9,
+      "mean_cm": 23.4,
+      "share_10cm": 0.167,
+      "dt_p50_ms": 200.3
+     },
+     "5-6": {
+      "n": 60,
+      "flights": 27,
+      "no_crossing": 12,
+      "p50_cm": 18.8,
+      "p90_cm": 32.1,
+      "mean_cm": 21.4,
+      "share_10cm": 0.229,
+      "dt_p50_ms": 125.4
+     },
+     "7-9": {
+      "n": 75,
+      "flights": 26,
+      "no_crossing": 4,
+      "p50_cm": 11.7,
+      "p90_cm": 36.4,
+      "mean_cm": 15.5,
+      "share_10cm": 0.408,
+      "dt_p50_ms": 51.4
+     },
+     "10-98": {
+      "n": 176,
+      "flights": 23,
+      "no_crossing": 3,
+      "p50_cm": 5.4,
+      "p90_cm": 37.2,
+      "mean_cm": 10.3,
+      "share_10cm": 0.751,
+      "dt_p50_ms": 19.5
+     }
+    },
+    "phase_x_lead": {
+     "before_net": {
+      "0.3-0.5s": {
+       "n": 10,
+       "flights": 4,
+       "no_crossing": 0,
+       "p50_cm": 37.5,
+       "p90_cm": 44.2,
+       "mean_cm": 36.4,
+       "share_10cm": 0.0,
+       "dt_p50_ms": 142.5
+      },
+      "0.5-0.8s": {
+       "n": 28,
+       "flights": 7,
+       "no_crossing": 7,
+       "p50_cm": 15.8,
+       "p90_cm": 31.8,
+       "mean_cm": 18.9,
+       "share_10cm": 0.095,
+       "dt_p50_ms": 116.5
+      },
+      "0.8-1.5s": {
+       "n": 10,
+       "flights": 3,
+       "no_crossing": 5,
+       "p50_cm": 38.7,
+       "p90_cm": 58.3,
+       "mean_cm": 39.6,
+       "share_10cm": 0.0,
+       "dt_p50_ms": 520.1
+      }
+     },
+     "before_bounce": {
+      "0-0.1s": {
+       "n": 2,
+       "flights": 2,
+       "no_crossing": 0,
+       "p50_cm": 38.2,
+       "p90_cm": 38.6,
+       "mean_cm": 38.2,
+       "share_10cm": 0.0,
+       "dt_p50_ms": 37.2
+      },
+      "0.1-0.2s": {
+       "n": 12,
+       "flights": 5,
+       "no_crossing": 0,
+       "p50_cm": 37.0,
+       "p90_cm": 47.3,
+       "mean_cm": 30.1,
+       "share_10cm": 0.333,
+       "dt_p50_ms": 56.7
+      },
+      "0.2-0.3s": {
+       "n": 22,
+       "flights": 9,
+       "no_crossing": 0,
+       "p50_cm": 11.3,
+       "p90_cm": 44.8,
+       "mean_cm": 19.6,
+       "share_10cm": 0.409,
+       "dt_p50_ms": 28.6
+      },
+      "0.3-0.5s": {
+       "n": 66,
+       "flights": 19,
+       "no_crossing": 8,
+       "p50_cm": 13.8,
+       "p90_cm": 34.6,
+       "mean_cm": 16.4,
+       "share_10cm": 0.379,
+       "dt_p50_ms": 77.5
+      },
+      "0.5-0.8s": {
+       "n": 44,
+       "flights": 14,
+       "no_crossing": 9,
+       "p50_cm": 8.6,
+       "p90_cm": 29.3,
+       "mean_cm": 13.5,
+       "share_10cm": 0.514,
+       "dt_p50_ms": 83.6
+      },
+      "0.8-1.5s": {
+       "n": 5,
+       "flights": 1,
+       "no_crossing": 4,
+       "p50_cm": 23.3,
+       "p90_cm": 23.3,
+       "mean_cm": 23.3,
+       "share_10cm": 0.0,
+       "dt_p50_ms": 361.0
+      }
+     },
+     "after_bounce": {
+      "0-0.1s": {
+       "n": 66,
+       "flights": 27,
+       "no_crossing": 4,
+       "p50_cm": 4.1,
+       "p90_cm": 17.5,
+       "mean_cm": 7.8,
+       "share_10cm": 0.855,
+       "dt_p50_ms": 12.0
+      },
+      "0.1-0.2s": {
+       "n": 56,
+       "flights": 23,
+       "no_crossing": 3,
+       "p50_cm": 6.2,
+       "p90_cm": 17.6,
+       "mean_cm": 8.5,
+       "share_10cm": 0.679,
+       "dt_p50_ms": 14.5
+      },
+      "0.2-0.3s": {
+       "n": 46,
+       "flights": 19,
+       "no_crossing": 3,
+       "p50_cm": 7.7,
+       "p90_cm": 30.1,
+       "mean_cm": 14.9,
+       "share_10cm": 0.605,
+       "dt_p50_ms": 38.4
+      },
+      "0.3-0.5s": {
+       "n": 42,
+       "flights": 13,
+       "no_crossing": 5,
+       "p50_cm": 15.7,
+       "p90_cm": 40.7,
+       "mean_cm": 21.9,
+       "share_10cm": 0.297,
+       "dt_p50_ms": 89.5
+      }
+     }
+    },
+    "first_scored": {
+     "first": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 7,
+      "p50_cm": 21.5,
+      "p90_cm": 44.1,
+      "mean_cm": 24.4,
+      "share_10cm": 0.2,
+      "dt_p50_ms": 158.2,
+      "lead_p50_s": 0.53
+     },
+     "seen_2": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 7,
+      "p50_cm": 21.5,
+      "p90_cm": 44.1,
+      "mean_cm": 24.4,
+      "share_10cm": 0.2,
+      "dt_p50_ms": 158.2,
+      "lead_p50_s": 0.53
+     },
+     "seen_3": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 7,
+      "p50_cm": 22.0,
+      "p90_cm": 47.8,
+      "mean_cm": 26.0,
+      "share_10cm": 0.15,
+      "dt_p50_ms": 212.0,
+      "lead_p50_s": 0.497
+     },
+     "seen_4": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 5,
+      "p50_cm": 23.3,
+      "p90_cm": 38.5,
+      "mean_cm": 23.2,
+      "share_10cm": 0.136,
+      "dt_p50_ms": 211.8,
+      "lead_p50_s": 0.46
+     },
+     "seen_6": {
+      "n": 27,
+      "flights": 27,
+      "no_crossing": 3,
+      "p50_cm": 16.2,
+      "p90_cm": 29.0,
+      "mean_cm": 17.3,
+      "share_10cm": 0.292,
+      "dt_p50_ms": 115.6,
+      "lead_p50_s": 0.393
+     }
+    }
+   },
+   "paired": {
+    "flights": 27,
+    "diff_cm": -1.39,
+    "se_cm": 0.55,
+    "better": 14,
+    "worse": 4
+   }
+  }
+ }
+}
