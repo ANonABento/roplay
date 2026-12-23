@@ -332,7 +332,9 @@ def bank_add(rows: Sequence[Dict], path: Path = BANK, source: str = "") -> int:
             if not failed(r):
                 continue
             job = {k: r[k] for k in FAIL_KEYS if r.get(k) is not None}
-            key = json.dumps([job, gen], sort_keys=True, default=str)
+            if isinstance(job.get("world"), dict) and "knobs" in job["world"]:  # (sim2-world's row: the knobs make it)
+                job["world"] = {k: v for k, v in job["world"]["knobs"].items() if k not in ("seed", "kind")}
+            key = hashlib.sha1(json.dumps([job, gen], sort_keys=True, default=str).encode()).hexdigest()[:16]
             if key in have:
                 continue
             have.add(key)
