@@ -463,6 +463,9 @@ class Monitor:
         self.body.reset()
 
     def add_walker(self, wk: Walker) -> None:
+        ppl = getattr(self.sim, "people", None)
+        if ppl is not None and wk.spec.name in ppl.state:  # (sim2-realism: the walker keeps clear with its real body)
+            wk.extra_r = ppl.extra_reach(wk.spec.name)
         with self.lock:
             self.walkers.append(wk)
             b = Box(wk.xy[0], wk.xy[1], 0.15, 0.20, 1.7)

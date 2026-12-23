@@ -61,6 +61,9 @@ class Walker:
         self.hold_until = -math.inf
         self.last_hes = -math.inf
         self.face: Optional[float] = None  # a heading the body turns to (None: the way they walk)
+        # m their body reaches beyond the box person (simbench_rooms.person_solids) they keep WALK_CLEAR with: an
+        # articulated person's arms, coat or bag (set by the monitor from simbench_people; 0 for the boxes)
+        self.extra_r = 0.0
         self.xy = (spec.x, spec.y)
         self.k = 0
         self.t: Optional[float] = None
@@ -142,13 +145,13 @@ class Walker:
         else:
             nxt, done = (self.xy[0] + step * (tx - self.xy[0]) / d, self.xy[1] + step * (ty - self.xy[1]) / d), False
         if self.WALK2:
-            c0 = body_clear(robot, self.xy)
-            if body_clear(robot, nxt) < self.WALK_CLEAR and body_clear(robot, nxt) < c0:
+            c0 = body_clear(robot, self.xy) - self.extra_r
+            if body_clear(robot, nxt) - self.extra_r < self.WALK_CLEAR and body_clear(robot, nxt) - self.extra_r < c0:
                 hx, hy = (tx - self.xy[0]) / max(d, 1e-9), (ty - self.xy[1]) / max(d, 1e-9)
                 for a in self.SIDESTEP:
                     ca, sa = math.cos(a), math.sin(a)
                     cand = (self.xy[0] + step * (ca * hx - sa * hy), self.xy[1] + step * (sa * hx + ca * hy))
-                    cc = body_clear(robot, cand)
+                    cc = body_clear(robot, cand) - self.extra_r
                     if cc >= self.WALK_CLEAR or cc >= c0:
                         nxt, done = cand, False
                         break

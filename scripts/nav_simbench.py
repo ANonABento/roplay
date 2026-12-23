@@ -926,11 +926,17 @@ def _extra_task(task: str, rig, rng, log) -> List[Dict]:
 
 
 def _with_eyes(rig, rows: List[Dict]) -> List[Dict]:
-    """sim2-realism: the robot-eyes feed's own numbers (Knobs.person_eyes "robot") on each row."""
+    """sim2-realism: the robot-eyes feed's own numbers (Knobs.person_eyes "robot") and the walker's build (a bucket)
+    on each row."""
     st = getattr(rig.feed, "stats", None)
-    if st is None:
-        return rows
-    return [dict(r, eyes={k: v for k, v in st.items() if k != "false_xy"}) for r in rows]
+    if st is not None:
+        rows = [dict(r, eyes={k: v for k, v in st.items() if k != "false_xy"}) for r in rows]
+    ppl = getattr(rig, "people", None)
+    if ppl is not None and "walker" in ppl.state:
+        b = ppl.body("walker")
+        desc = f"h{b.height:.2f}" + ("+coat" if b.coat else "") + ("+bag" if b.bag else "")
+        rows = [dict(r, walker_body=desc) for r in rows]
+    return rows
 
 
 def _job_star(a):

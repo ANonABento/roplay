@@ -235,6 +235,20 @@ class People:
                 sol.x, sol.y, sol.hx, sol.hy, sol.z0, sol.z1, sol.yaw = nb.x, nb.y, nb.hx, nb.hy, nb.z0, nb.z1, nb.yaw
             sim.mj.mj_forward(sim.m, sim.d)
 
+    def extra_reach(self, group: str) -> float:
+        """How far this body's floor outline reaches beyond the box person's (simbench_rooms.PERSON_R round the
+        centre) at its widest (walking, the arms out, a coat or a bag), m >= 0."""
+        from roplay.runtime.navigation.simbench_rooms import PERSON_R
+
+        st = self.state[group]
+        reach = 0.0
+        for ph in np.linspace(0.0, 2 * math.pi, 8, endpoint=False):
+            for n, k, a, b, r in segments(st.body, 0.0, 0.0, 0.0, ph, 1.0):
+                if n in ("head", "neck"):
+                    continue
+                reach = max(reach, abs(a[1]) + r, abs(b[1]) + r)
+        return max(0.0, reach - PERSON_R)
+
     def centre(self, group: str) -> Tuple[float, float]:
         return self.state[group].xy
 
