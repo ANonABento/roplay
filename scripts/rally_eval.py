@@ -219,6 +219,10 @@ def one_seed_lowcap(args):
 
     cap = a["cap"]
     override = None if cap <= 0.3 + 1e-9 else cap  # 0.3: the robot's own profile, untouched
+    if a.get("robot_motion"):  # 12-22: as play_rally_robot's play stages (this seed's process)
+        from roplay.rally.fast_mode import apply_motion, motion_switches
+
+        apply_motion(motion_switches())
     posture = None
     if a.get("stance"):  # run 5: a player's stance (torso lean, head level, free arm), static during play
         from roplay.embodiment.profile import load_profile as _lp
@@ -1086,6 +1090,9 @@ def main():
                     "budget (s) when it differs from the first plan's")
     ap.add_argument("--plan-async-mode", choices=["fixed", "wall"], default="fixed", help="--plan-async: fixed "
                     "(deterministic) or wall (drop a job whose wall time here was over the budget)")
+    ap.add_argument("--robot-motion", action="store_true", help="lowcap (12-22, twin): the play stages' command "
+                    "smoothing (roplay.rally.fast_mode.MOTION_DEFAULTS: cmdtime + the 30 rad/s^2 acceleration clip; "
+                    "ROPLAY_RALLY_CMDTIME / ROPLAY_RALLY_ACC_CLIP override) instead of rally_play's module values")
     ap.add_argument("--person-from-landing", action="store_true", help="lowcap (12-14, twin): in a rally the person "
                     "hits the robot's return from where it is when they meet it (twin.PERSON_HIT_*), not a random spot")
     ap.add_argument("--apex-weight", type=float, default=None, help="lowcap (12-14 coaching): score weight per m/s of the "
