@@ -29,6 +29,7 @@ import os
 from typing import Callable, Dict, List, Optional, Sequence
 
 import numpy as np
+from roplay.runtime.g2.swallowed import swallowed
 
 ENV = "ROPLAY_EARLY_LOOK"
 
@@ -168,8 +169,8 @@ class ViewWatch:
         """The watched phase is over: the window (if any) ends here; any motion after it drops it."""
         try:
             self.gate.view_clear_close()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as swx:  # noqa: BLE001
+            swallowed("early look: close the view-clear window", swx)
 
     def summary(self) -> Dict[str, object]:
         return {"ticks": self.ticks, "clear_ticks": self.clear_ticks, "fired_tick": self.fired_tick,

@@ -12,6 +12,7 @@ from roplay.models import default as _model, spec as _model_spec
 from roplay.runtime.g2 import g2math, motion_gate
 from roplay.runtime.g2.console import setup_tools as st
 from roplay.runtime.navigation.base_limits import CEILING as NAV_DEFAULT, SPEEDS as NAV_SPEEDS, Limits as NavLimits
+from roplay.runtime.g2.swallowed import swallowed
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
@@ -174,14 +175,14 @@ def personas(scenario_ids=("fast_food",), data: Optional[str] = None) -> List[Di
             from roplay.scenario import load_job
 
             loaded[r] = load_job(r)
-        except Exception:  # noqa: BLE001 -- the list still shows without word counts
-            pass
+        except Exception as swx:  # noqa: BLE001 -- the list still shows without word counts
+            swallowed("console personas: load a scenario job", swx, logger="roplay.console")
     for p in out:
         p["words_by_scenario"] = {}
         for sid, job in loaded.items():
             try:
                 p["words_by_scenario"][sid] = Vocab.for_session(job, p["base"] or p["id"], (), edits=edits.get(sid)).words()
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as swx:  # noqa: BLE001
+                swallowed("console personas: boosted words", swx, logger="roplay.console")
         p["words"] = p["words_by_scenario"].get("fast_food") or next(iter(p["words_by_scenario"].values()), [])
     return out

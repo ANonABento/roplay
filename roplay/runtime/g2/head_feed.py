@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
+from roplay.runtime.g2.swallowed import swallowed
 
 log = logging.getLogger("roplay.voice")
 NS = 1e9
@@ -253,8 +254,8 @@ class DepthFeed:
             f = HeadFrames(None, [raw], joints)
             try:
                 self._exposure(f, stamp, now, joints)
-            except Exception:  # noqa: BLE001 -- the frame as read (the floor fit still takes the tilt out)
-                pass
+            except Exception as swx:  # noqa: BLE001 -- the frame as read (the floor fit still takes the tilt out)
+                swallowed("head feed: exposure check of a depth frame", swx)
             self._stamp, self._out = stamp, f
             self.decoded += 1
             return self._out

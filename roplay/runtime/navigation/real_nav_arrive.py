@@ -20,6 +20,7 @@ from roplay.runtime.navigation.real_nav_settings import (AIM_BAND, AIM_END_IN, A
                                                          TWIST_DT, WATCH_HOLD_S)
 from roplay.runtime.navigation.real_nav_result import NavResult, _off
 from roplay.runtime.navigation.real_nav_pose import TwistLink
+from roplay.runtime.g2.swallowed import swallowed
 
 if TYPE_CHECKING:
     from roplay.runtime.navigation.real_nav import RealNavDriver
@@ -168,8 +169,8 @@ class ArriveMixin:
                 low = fl.obstacles((1.0, 0.0), 0.0)
                 if low is not None and len(low):
                     sets.append(ar.base_to_map(np.asarray(low, float).reshape(-1, 2)[:, :2], p))
-            except Exception:  # noqa: BLE001 -- no floor frame: the LiDAR's alone
-                pass
+            except Exception as swx:  # noqa: BLE001 -- no floor frame: the LiDAR's alone
+                swallowed("nav arrive: floor obstacles", swx, logger="roplay.nav")
         if place is not None and getattr(place, "anchor", None):
             sets.append(ar.box_outline(place.table()))
         return ar.obstacles_near(sets)

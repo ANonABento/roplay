@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from roplay.runtime.g2.arm_status import Writer
+from roplay.runtime.g2.swallowed import swallowed
 
 FILE = "roplay_rally_live.json"
 ENV = "ROPLAY_RALLY_STATUS"
@@ -105,8 +106,8 @@ class Publisher:
         ball = dict(self.fields.get("ball") or {}, track=self.track)
         try:
             self.writer.offer({**self.base, **self.fields, "ball": ball, "refused": self.refused, "at": now})
-        except Exception:  # noqa: BLE001 -- a status file is never worth anything else
-            pass
+        except Exception as swx:  # noqa: BLE001 -- a status file is never worth anything else
+            swallowed("rally status: write", swx)
 
     def done(self, state: str = "done") -> None:
         self.offer(force=True, state=state)

@@ -50,6 +50,7 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 
 from roplay.runtime.navigation.places import Pose, wrap
+from roplay.runtime.g2.swallowed import swallowed
 
 # --- the grid ---------------------------------------------------------------------------------------------------------
 GRID_RES = 0.05  # m per cell (the vendor map's resolution, fake_vendor.GRID / the 12-08 map)
@@ -279,8 +280,8 @@ class MapBuilder:
         while not self._wait(self._stop, self.period / 2):
             try:
                 self.update()
-            except Exception:  # noqa: BLE001 -- a bad sweep is skipped; the drive's own watch is what stops the base
-                pass
+            except Exception as swx:  # noqa: BLE001 -- a bad sweep is skipped; the drive's own watch is what stops the base
+                swallowed("explore: map update (pose / sweeps)", swx, logger="roplay.nav")
 
     def update(self) -> int:
         """Read the pose and the newest sweeps once; integrate the new ones. The number integrated."""

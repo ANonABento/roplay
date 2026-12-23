@@ -10,6 +10,7 @@ the response formats are not documented yet.
 
 import argparse
 import json
+import logging
 import os
 import time
 
@@ -118,12 +119,15 @@ with gdk() as g:
     issue(args.dx, args.dy)
     t_issue, paused_s, rec["resumes"] = t0, 0.0, []
     states, trace = [], []  # trace: (t, odom x, odom y in base_link frame) at ~20 Hz
+    odom_err = None  # the kind of the last odom read failure (one log line per kind, not one per tick)
     while time.time() - t0 - paused_s < args.timeout:
         try:
             o = next(x for x in tf.get_all_tf_from_base_link() if x.child_frame_id == "odom").transform
             trace.append((round(time.time() - t0, 3), o.translation.x, o.translation.y))
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as swx:  # noqa: BLE001
+            if type(swx) is not odom_err:
+                odom_err = type(swx)
+                logging.getLogger("roplay.g2").warning("base_move: odom read for the trace failed (carried on): %r", swx)
         try:
             s = str(pnc.get_task_state())
         except Exception as e:  # noqa: BLE001
