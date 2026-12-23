@@ -229,7 +229,27 @@ class BenchSim(HouseSim):
             depth = measured_depth(depth, self.rng, float(K[1]), HEAD_W / 2, HEAD_H / 2, 1, self.depth_scale)
         else:
             depth = np.where(depth < 10.0, depth, 0.0).astype(np.float32)
+        if self.material_fx is not None:  # (sim2-world's materials on this image too: holes, glass, glossy)
+            depth = self._material_depth(depth, pos, R, float(K[1]))
         return (depth, img) if rgb else depth
+
+    def _material_depth(self, depth: np.ndarray, pos: np.ndarray, R: np.ndarray, f: float) -> np.ndarray:
+        """simbench_materials' depth effects (MaterialFx.point_materials + depth_effect) on a planar depth image from
+        a camera at world `pos` / `R` (columns right, down, forward): a hole -> 0, a pushed-back reading -> scaled."""
+        from roplay.runtime.navigation.house_twin import HEAD_H, HEAD_W
+        from roplay.runtime.navigation.simbench_materials import depth_effect
+
+        v, u = np.nonzero(depth > 0)
+        if not len(v):
+            return depth
+        z = depth[v, u].astype(np.float64)
+        pc = np.c_[(u - HEAD_W / 2) / f * z, (v - HEAD_H / 2) / f * z, z]
+        fx = self.material_fx
+        mats = fx.point_materials(pc @ R.T + pos, pos)
+        keep, scale, _sig = depth_effect(mats, fx.rng, fx.params)
+        out = depth.copy()
+        out[v, u] = np.where(keep, z * scale, 0.0)
+        return out
 
     def move_person(self, group: str, x: float, y: float, t: Optional[float] = None,
                     heading: Optional[float] = None) -> None:
@@ -672,6 +692,13 @@ def _bench_gaze_cls():
     return BenchGaze
 
 
+def _install_world(rig: "Rig") -> None:
+    if getattr(rig.sc, "world", None) is not None:
+        from roplay.runtime.navigation.simbench_worlds import install
+
+        install(rig)
+
+
 class Rig:
     """One scenario's sim, fake vendor, driver (with the floor watch), the landmark rig's look and the monitor."""
 
@@ -692,6 +719,7 @@ class Rig:
         self.w = BenchWorld(knobs, start=house.home, seed=seed)
         self.w.scene = _PlannerView(self.sim, self.plan_house)
         self.w._outline = self.plan_house.outline()  # (fake_vendor.vendor_gap reads it before ahead() made it)
+        _install_world(self)  # sim2-world: materials, floors, mount tilt (a scenario with a world; else nothing)
         for p in sc.people:  # standing people: the vendor's collision check sees them (its LiDAR), its planner doesn't
             self.w.obstacles.append(Box(p.x, p.y, 0.12, 0.18, 1.7))
         self.w.plan_paths = True

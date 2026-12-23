@@ -17,8 +17,8 @@ What is modelled and what is not:
   pattern) with range noise (profile range_sigma_m). The front sensor keeps the base's front half, the rear one the
   back half (as `fake_vendor.sensor_points`). With a `lidar_model` (sim_sensors.LidarModel; the nav sim bench sets
   one, sim2-realism 12-22) also: the robot's own body (FK boxes) occludes and returns points, incidence-dependent
-  noise and grazing loss, mixed points at depth edges, random dropout, and the per-hit material hook
-  (`apply_material`, `geom_material`). Without one: range noise only, as before.
+  noise and grazing loss, mixed points at depth edges, random dropout -- after the material hook (`apply_material`,
+  sim2-world's MaterialFx when a scene installs one). Without one: range noise only, as before.
 - **Head camera**: the head colour camera's intrinsics (profile head_color, 640 x 400, fy 305), placed from the head
   FK at the gaze pitch (HEAD_CAM_*: measured with `depth_reading` at head pitch -0.1 / 0 / 0.45). Depth noise:
   `depth_model` "r2" (default here) DEPTH_SIGMA_PER_M2 x r^2 (a guess); "measured" the robot's measured model
@@ -78,6 +78,7 @@ class Solid:
     kind: str = "furniture"
     rgba: Tuple[float, float, float, float] = (0.6, 0.6, 0.6, 1.0)
     group: Optional[str] = None  # parts of one thing (a shelf's decks and posts, a table's top and legs)
+    material: str = "matte"  # sim2-world: simbench_materials.MATERIALS (what it does to the LiDAR / head depth)
     render: bool = True  # False: truth only, not a box in the MuJoCo model (an articulated person's parts: capsules)
 
 
@@ -195,8 +196,9 @@ class House:
 
     # --- truth -------------------------------------------------------------------------------------------------------
     def footprints(self) -> List[Solid]:
-        """Solids the base can touch (anything starting below the robot's top)."""
-        return [s for s in self.solids if s.z0 < HEAD_CAM_Z]
+        """Solids the base can touch (anything starting below the robot's top; not a `floor_feature` -- a rug, a sill,
+        a cable: the base drives over those)."""
+        return [s for s in self.solids if s.z0 < HEAD_CAM_Z and s.kind != "floor_feature"]
 
     def floor_free(self, res: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         """The truth free floor on a grid: (mask, xs, ys); free = inside a room and under no solid's footprint (a
@@ -388,8 +390,6 @@ class HouseSim:
         self.depth_model = "r2"  # or "measured"
         self.depth_scale = 1.0  # the measured model's noise x this
         self.lidar_model: Optional["sim_sensors.LidarModel"] = None
-        self.apply_material = sim_sensors.apply_material  # the per-hit material hook (sim_sensors doc)
-        self.geom_material = np.zeros(self.m.ngeom, np.int32)  # material id per geom (0: default)
         self.self_points = 0  # LiDAR returns off the robot's own body (all sweeps so far)
 
     # --- items -------------------------------------------------------------------------------------------------------
@@ -453,11 +453,11 @@ class HouseSim:
         with self.lock:
             self.mj.mj_multiRay(self.m, self.d, origin, world_dirs.ravel().copy(), None, 1, -1, geomid, dist, None, n,
                                 LIDAR_MAX)
+            dist = self.apply_material({"origin": origin, "dirs": world_dirs, "dist": dist, "geomid": geomid})["dist"]
             if self.lidar_model is not None:
                 normal = self._normals(origin, world_dirs, dist, geomid)
         if self.lidar_model is not None:
-            r_all = self._lidar_model_ranges(name, lid, origin, world_dirs, dirs, t_m, R_m, base_z, dist, geomid,
-                                             normal)
+            r_all = self._lidar_model_ranges(name, lid, world_dirs, dirs, t_m, R_m, origin, dist, geomid, normal)
             ok = np.isfinite(r_all) & (r_all > lid.range_m[0]) & (r_all < LIDAR_MAX)
             r = r_all[ok]
         else:
@@ -467,6 +467,14 @@ class HouseSim:
         base_x = (pts @ R_m.T + t_m)[:, 0]
         keep = base_x >= 0 if name == "lidar_front" else base_x < 0
         return pts[keep].astype(np.float32)
+
+    material_fx = None  # sim2-world: a simbench_materials.MaterialFx (None: every surface a perfect diffuse return)
+
+    def apply_material(self, hits: Dict, material_ids: Optional[np.ndarray] = None) -> Dict:
+        """Per-material effects on one sweep's hits {origin, dirs, dist, geomid} (glass pass-through, mirror ghosts,
+        dropout: a dropped ray's dist < 0). Identity unless a scene installed `material_fx` (minimal local hook by
+        sim2-world; sim2-realism owns the sensor model)."""
+        return hits if self.material_fx is None else self.material_fx.lidar(self, hits)
 
     def _normals(self, origin: np.ndarray, dirs: np.ndarray, dist: np.ndarray, geomid: np.ndarray) -> np.ndarray:
         """Each hit's unit surface normal (world), facing the sensor; zeros where nothing was hit. Under the lock."""
@@ -506,27 +514,14 @@ class HouseSim:
             out[k] = nw
         return out
 
-    def _recast(self, origins: np.ndarray, dirs: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-        """Rays from their own origins (the material hook's pass-through): (dist inf where none, geom)."""
-        n = len(origins)
-        dist, geom = np.full(n, np.inf), np.full(n, -1, np.int32)
-        gid = np.zeros(1, np.int32)
-        with self.lock:
-            for i in range(n):
-                t = self.mj.mj_ray(self.m, self.d, np.asarray(origins[i], float), np.asarray(dirs[i], float), None, 1,
-                                   -1, gid)
-                if t >= 0:
-                    dist[i], geom[i] = t, gid[0]
-        return dist, geom
-
-    def _lidar_model_ranges(self, name, lid, origin, world_dirs, dirs_sensor, t_m, R_m, base_z, dist, geomid,
+    def _lidar_model_ranges(self, name, lid, world_dirs, dirs_sensor, t_m, R_m, origin, dist, geomid,
                             normal) -> np.ndarray:
-        """The LiDAR model's range for every ray (inf: no return): the body's occlusion, the material hook, then
-        sim_sensors.lidar_effects (module doc)."""
+        """The LiDAR model's range for every ray (inf: no return), after the material hook (`apply_material`, already
+        applied to `dist`): the body's occlusion, then sim_sensors.lidar_effects (module doc)."""
         from roplay.runtime.navigation import sim_sensors as ss
 
         mdl = self.lidar_model
-        d = np.where((dist >= 0) & (geomid >= 0), dist, np.inf)
+        d = np.where((dist > 0) & (geomid >= 0), dist, np.inf)  # (a ray the material hook dropped: dist < 0)
         g = np.where(np.isfinite(d), geomid, ss.NO_GEOM).astype(np.int32)
         normal = normal.copy()
         keep = np.isfinite(d)
@@ -538,9 +533,7 @@ class HouseSim:
             normal[mine] = -world_dirs[mine]
             keep = np.isfinite(d) & ~(mine & (self.rng.random(len(d)) >= mdl.self_return))
             self.self_points += int(np.count_nonzero(mine))
-        hits = ss.LidarHits(origin, world_dirs, d, g, normal, keep, np.zeros(len(d)), self._recast)
-        mids = np.where(g >= 0, self.geom_material[np.clip(g, 0, None)], -1)
-        hits = self.apply_material(hits, mids)
+        hits = ss.LidarHits(origin, world_dirs, d, g, normal, keep, np.zeros(len(d)))
         return ss.lidar_effects(hits, mdl, lid.range_sigma_m, self.rng, self._ray_shape.get(name))
 
     # --- the head camera ---------------------------------------------------------------------------------------------

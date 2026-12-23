@@ -863,6 +863,8 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
         else:
             sc = _scenario(scenario, src, seed)
         base["scenario"] = sc.name
+        if getattr(sc, "world", None) is not None:  # sim2-world: the knobs / buckets / expectations for the scorecard
+            base["world"] = sc.world.to_dict()
         rig = Rig(sc, kn, seed=seed, log=log)
         rng = _rng(seed, task + job.get("variant", ""))
         if task == "goto":
@@ -946,10 +948,13 @@ def _gen(src_seed):
         return src, s, 0, 0, f"{type(e).__name__}: {e}"
 
 
-def jobs_for(mode: str, n_proc: int, n_thor: int, seed0: int = 0, workers: int = 3) -> List[Dict]:
+def jobs_for(mode: str, n_proc: int, n_thor: int, seed0: int = 0, workers: int = 3,
+             kinds: Sequence[Tuple[str, int]] = ()) -> List[Dict]:
     """The scorecard's jobs. The rooms are generated first (cached): doorway runs where a room has a door, explore_go
-    where there is more than one room."""
+    where there is more than one room. `kinds`: (world source, n) more (sim2-world: office / cafe / corridor / lobby /
+    warehouse / proc2 / procthor2, seeds seed0..)."""
     srcs = [("proc", seed0 + k) for k in range(n_proc)] + [("procthor", seed0 + k) for k in range(n_thor)]
+    srcs += [(src, seed0 + k) for src, n in kinds for k in range(n)]
     # robot 1's real room (map 4, simbench_room1): the fixed case beside the generated ones (its seeds draw the
     # conveyor / shelf placement and the clutter: the map shows neither)
     srcs += [("room1real", seed0 + k) for k in range(3 if mode == "full" else 1)]
@@ -1182,6 +1187,7 @@ def main(argv=None) -> int:
     ap.add_argument("--no-real", action="store_true", help="leave robot 1's real room (room1real) out")
     ap.add_argument("--pads", default="a,b,c", help="--grid: padding variants (a today, b plain, c inflation lowered, bc)")
     ap.add_argument("--env", action="append", default=[], help="K=V set for every job (ROPLAY_NAV_GOTO3=1)")
+    ap.add_argument("--kinds", default="", help="sim2-world sources and counts: office:4,lobby:4,proc2:6")
     ap.add_argument("--out", default="")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
@@ -1214,7 +1220,8 @@ def main(argv=None) -> int:
         mode = "full" if (a.full or a.grid) else "quick"
         n_proc = a.proc if a.proc is not None else (12 if mode == "full" else 2)
         n_thor = a.procthor if a.procthor is not None else (12 if mode == "full" else 1)
-        jobs = jobs_for(mode, n_proc, n_thor, a.seed0, a.workers)
+        kinds = [(kv.split(":")[0], int(kv.split(":")[1])) for kv in a.kinds.split(",") if kv]
+        jobs = jobs_for(mode, n_proc, n_thor, a.seed0, a.workers, kinds)
         if a.tasks:
             jobs = [j for j in jobs if j["task"] in a.tasks.split(",")]
         if a.no_real:

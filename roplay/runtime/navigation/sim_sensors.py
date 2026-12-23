@@ -25,18 +25,9 @@ correlation is a little short (the robot's is 0.57 at 1 px).
   body's point (the rest no return)
   (on the robot 11-28, data/robot/g2_2026-11-28/lidar_self_analysis.json: 5.9 % / 7.1 % of the front / rear points
   were the robot itself, 69 % / 93 % of them inside perception.lidar.SELF_BOX);
-- a per-hit material hook, `apply_material(hits, material_ids)`, identity here (the materials table is sim2-world's).
-
-The material hook's interface (stable: sim2-world plugs into it):
-
-    def apply_material(hits: LidarHits, material_ids: np.ndarray) -> LidarHits
-
-`hits` is one sweep of one sensor before noise (every ray, not only the ones that returned); `material_ids` the
-material of each ray's hit (int, len n; `HouseSim.geom_material[hits.geom]`, 0 = default; -1 where the ray hit nothing
-or the robot itself). It returns the hits to use (the same object, changed, or a new one): it may lower `keep` (a
-return lost: black, glass at a glancing angle), change `dist` / `geom` / `normal` (a pass-through re-cast with
-`hits.recast`, a mirror's virtual point), or set `extra_sigma` (m, per ray, added in quadrature to the range noise).
-It must not change `n`. Incidence noise, edge points, random dropout and the range limits are applied after it.
+- the materials (glass, mirrors, black, glossy: sim2-world's simbench_materials.MaterialFx) come in through
+  house_twin.HouseSim.apply_material(hits) -- hits {origin, dirs, dist, geomid}, a dropped ray dist < 0 -- applied
+  right after the ray cast, before everything here (the one material interface; sim2-world owns its table).
 """
 
 from __future__ import annotations
@@ -44,7 +35,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -127,7 +118,7 @@ NO_GEOM = -1
 
 @dataclass
 class LidarHits:
-    """One sweep of one sensor, every ray (module doc: the material hook's input). World frame unless said."""
+    """One sweep of one sensor, every ray, after the material hook (module doc). World frame unless said."""
     origin: np.ndarray  # (3,) the sensor
     dirs: np.ndarray  # (n, 3) unit ray directions, world
     dist: np.ndarray  # (n,) m along the ray; inf: no return
@@ -135,8 +126,6 @@ class LidarHits:
     normal: np.ndarray  # (n, 3) unit surface normal at the hit, facing the sensor (zeros: none)
     keep: np.ndarray  # (n,) bool: the ray returns a point
     extra_sigma: np.ndarray  # (n,) m, added in quadrature to the range noise (a material's own)
-    recast: Optional[Callable[[np.ndarray, np.ndarray], Tuple[np.ndarray, np.ndarray]]] = None
-    # recast(origins (k, 3), dirs (k, 3)) -> (dist (k,), geom (k,)): cast again from inside the scene (a pass-through)
 
     @property
     def n(self) -> int:
@@ -146,11 +135,6 @@ class LidarHits:
     def cos_inc(self) -> np.ndarray:
         """|cos| of each hit's incidence angle (1: head on; 0: grazing or no hit)."""
         return np.abs(np.einsum("ij,ij->i", self.dirs, self.normal))
-
-
-def apply_material(hits: LidarHits, material_ids: np.ndarray) -> LidarHits:
-    """The default material: nothing changes (module doc: sim2-world's table replaces this)."""
-    return hits
 
 
 @dataclass
@@ -277,5 +261,5 @@ def self_range(dirs_sensor: np.ndarray, table: Tuple[np.ndarray, float]) -> np.n
 
 
 __all__ = ["FLYING_P", "LAG_S", "LidarHits", "LidarModel", "NOISE_BOWL", "NOISE_CORR", "NOISE_HOLES",
-           "NOISE_OUTLIER", "NOISE_RANGE", "NOISE_SD", "apply_material", "body_voxels", "depth_noise", "edge_mixed",
+           "NOISE_OUTLIER", "NOISE_RANGE", "NOISE_SD", "body_voxels", "depth_noise", "edge_mixed",
            "lidar_effects", "measured_depth", "rho2_grid", "self_range", "self_table"]

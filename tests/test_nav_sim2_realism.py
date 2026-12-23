@@ -57,26 +57,19 @@ def test_lidar_without_a_model_is_as_before(house_sim):
     assert len(a) > 3000 and np.array_equal(a, b)
 
 
-def test_material_hook_interface(house_sim):
-    """The hook gets every ray (n fixed), the material id per hit from geom_material, and its changes are applied."""
-    seen = {}
-
-    def hook(hits, mids):
-        seen["n"], seen["mids"] = hits.n, mids.copy()
-        assert hits.dirs.shape == (hits.n, 3) and hits.normal.shape == (hits.n, 3) and len(hits.keep) == hits.n
-        assert callable(hits.recast)
-        hits.keep[:] = False  # every return lost
-        return hits
-    house_sim.lidar_model = ss.LidarModel()
-    house_sim.geom_material[:] = 0
-    house_sim.geom_material[house_sim.mj.mj_name2id(house_sim.m, house_sim.mj.mjtObj.mjOBJ_GEOM, "wall_e")] = 7
-    house_sim.apply_material = hook
+def test_material_hook_runs_before_the_lidar_model(house_sim):
+    """sim2-world's hook (HouseSim.apply_material: hits {origin, dirs, dist, geomid}, a dropped ray dist < 0) feeds the
+    LiDAR model: a material that drops every ray leaves no point but the robot's own body."""
+    class DropAll:
+        def lidar(self, sim, hits):
+            assert set(hits) >= {"origin", "dirs", "dist", "geomid"}
+            return dict(hits, dist=np.full(len(hits["dist"]), -1.0))
+    house_sim.lidar_model = ss.LidarModel(self_occlusion=False)
+    house_sim.material_fx = DropAll()
     try:
         assert len(house_sim.lidar((0.5, 0.0, 0.0), "lidar_front", 0.067)) == 0
-        assert seen["n"] > 5000 and 7 in set(seen["mids"].tolist()) and -1 in set(seen["mids"].tolist())
     finally:
-        house_sim.apply_material = ss.apply_material
-    assert ss.apply_material(seen.get("h", None), None) is None  # (the default: identity)
+        house_sim.material_fx = None
     assert len(house_sim.lidar((0.5, 0.0, 0.0), "lidar_front", 0.067)) > 1000
 
 
