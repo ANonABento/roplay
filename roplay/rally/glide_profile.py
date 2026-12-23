@@ -10,8 +10,9 @@ the vendor servo's ~22 and the play stages' 30 rad/s^2 clip).
 cut: the gate's verdicts still describe what is commanded), every joint's speed stays under the glide's speed, and
 - along a leg the path speed changes by at most `acc` (so every joint's acceleration is <= acc: a leg's direction
   has max-norm 1);
-- at a corner the path slows to the speed at which the turn's velocity change fits in one tick (acc * dt / the largest
-  joint's direction change): a straight-through waypoint keeps full speed, a reversal (the wiggle) stops.
+- at a corner the path slows to the speed at which the turn's velocity change fits in CORNER_SHARE of one tick's
+  (CORNER_SHARE x acc x dt / the largest joint's direction change): a straight-through waypoint keeps full speed, a
+  reversal (the wiggle) stops. A corner tick also carries the ramp into or out of it: <= ~1.65 x acc there.
 
 `minjerk_samples` is the old timing (ROPLAY_GLIDE_PROFILE=minjerk)."""
 

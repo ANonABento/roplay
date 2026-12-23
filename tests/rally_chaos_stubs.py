@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import threading
 import time
@@ -32,10 +33,8 @@ class ChaosSensors:
     def _apply(self, src: str, r):
         d = self.ctl / f"delay_{src}"
         if d.exists():
-            try:
+            with contextlib.suppress(OSError, ValueError):  # (the test removed or is writing it)
                 time.sleep(float(d.read_text() or 0.0))
-            except (OSError, ValueError):  # (the test removed or is writing it)
-                pass
         fz = self.ctl / f"freeze_{src}"
         if fz.exists():  # its content: the stamp to hold (robot s), else the first one seen frozen
             try:

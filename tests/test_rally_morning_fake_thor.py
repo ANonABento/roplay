@@ -11,6 +11,8 @@ import threading
 import types
 from pathlib import Path
 
+import pytest
+
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import play_rally_robot as P  # noqa: E402
@@ -191,6 +193,7 @@ def _summary(tmp_path, stage):
     return json.loads(sorted(tmp_path.glob(f"ping_pong/*_{stage}/summary.json"))[-1].read_text())
 
 
+@pytest.mark.slow  # ~4 min on the Mac (the swing library builds, then returns in real time with its faults)
 def test_the_morning_runs_through_the_robot_branch(tmp_path, monkeypatch):
     tw, made = _morning_thor(monkeypatch, tmp_path)
     assert P.main(["check"]) in (0, 1)  # (the lens / baseline lines: the stub camera; the calibration file is what's used)
@@ -236,16 +239,77 @@ def _watch_proc(rally):
     raise AssertionError(f"no WatchProc behind {type(rally.persons).__name__}")
 
 
+class _Chaos:
+    """The returns stage's person and faults: at each point's READY, a gentle feed at the ready blade (the tracker
+    child's scripted flight), or the point's fault (CHAOS) on the watch's processes; every point's receipt logged."""
+
+    def __init__(self, ctl, real):
+        import numpy as np
+
+        self.ctl, self.real, self.rng = ctl, real, np.random.default_rng(5)
+        self.log, self.timers = [], []
+
+    def later(self, secs, fn):
+        t = threading.Timer(secs, fn)
+        t.start()
+        self.timers.append(t)
+
+    def feed(self, rally):
+        import rally_chaos_stubs as CS
+
+        from roplay.rally.ball_physics import BallParams, fly
+        from roplay.rally.sim_launcher import aim
+
+        p, _ = rally.kin.fk(rally._q_rally_ready)
+        shot = aim(rally.table.to_table(p), self.rng, (4.0, 5.5), prm=BallParams())
+        ts, ps, *_ = fly(shot.start, shot.vel, shot.spin, 1.6, BallParams())
+        CS.write_flight(str(self.ctl), rally.robot.now() + 0.2, ts, ps)
+
+    def fault(self, kind, wp):
+        import os
+        import signal
+
+        kid = {k.name: k for k in wp.kids}
+        if kind == "kill":  # the head depth's process dies: restarted (sense_restart), a stop until its fresh frames
+            os.kill(kid["head_depth"].child.proc.pid, signal.SIGKILL)
+        elif kind == "lidar_delay":  # every front LiDAR sweep 0.4 s late for 1.5 s
+            (self.ctl / "delay_lidar_front").write_text("0.4")
+            self.later(1.5, (self.ctl / "delay_lidar_front").unlink)
+        elif kind == "freeze":  # head depth stuck on a frame 0.5 s old for 1 s
+            (self.ctl / "freeze_head_depth").write_text(str(wp.now() - 0.5))
+            self.later(1.0, (self.ctl / "freeze_head_depth").unlink)
+        else:  # the rear LiDAR's process hangs 1 s (its heartbeat late), then goes on
+            pid = kid["lidar_rear"].child.proc.pid
+            os.kill(pid, signal.SIGSTOP)
+            self.later(1.0, lambda: os.kill(pid, signal.SIGCONT))
+
+    def play(self, rally, lim, max_hits=20):
+        import roplay.rally.rally_play as rp
+
+        k = len(self.log) + 1
+        kind, wp, done = CHAOS.get(k), _watch_proc(rally), []
+        orig = rally._set
+
+        def hooked(phase):
+            orig(phase)
+            if phase == rp.RallyPhase.READY and not done:
+                done.append(phase)
+                if kind:
+                    self.fault(kind, wp)
+                else:
+                    self.feed(rally)
+
+        rally._set = hooked
+        try:
+            rec = self.real(rally, lim, max_hits)
+        finally:
+            del rally._set
+        self.log.append((k, kind, rec.outcome, rec.abort_reason, rec.notes[:120]))
+        return rec
+
+
 def _returns_with_chaos(tmp_path, monkeypatch, tw):
-    import os
-    import signal
-
-    import numpy as np
-    import rally_chaos_stubs as CS
-
     import roplay.rally.rally_play as rp
-    from roplay.rally.ball_physics import BallParams, fly
-    from roplay.rally.sim_launcher import aim
 
     ctl = tmp_path / "chaos"
     ctl.mkdir()
@@ -255,65 +319,20 @@ def _returns_with_chaos(tmp_path, monkeypatch, tw):
     monkeypatch.setattr(P, "STEREO_SOURCE", ("rally_chaos_stubs:tick_stereo", {}))
     monkeypatch.setattr(P, "STEREO_TRACKER", ("rally_chaos_stubs:FlightTracker", {"ctl": str(ctl)}))
     tw.wall_arm.wall()
-    real, rng, log, timers = rp.play_rally, np.random.default_rng(5), [], []
-
-    def later(secs, fn):
-        t = threading.Timer(secs, fn)
-        t.start()
-        timers.append(t)
-
-    def feed(rally):  # the person's gentle feed at the ready blade, once the robot holds READY
-        p, _ = rally.kin.fk(rally._q_rally_ready)
-        shot = aim(rally.table.to_table(p), rng, (4.0, 5.5), prm=BallParams())
-        ts, ps, *_ = fly(shot.start, shot.vel, shot.spin, 1.6, BallParams())
-        CS.write_flight(str(ctl), rally.robot.now() + 0.2, ts, ps)
-
-    def chaos(kind, wp):
-        kid = {k.name: k for k in wp.kids}
-        if kind == "kill":  # the head depth's process dies: restarted (sense_restart), a stop until its fresh frames
-            os.kill(kid["head_depth"].child.proc.pid, signal.SIGKILL)
-        elif kind == "lidar_delay":  # every front LiDAR sweep 0.4 s late for 1.5 s
-            (ctl / "delay_lidar_front").write_text("0.4")
-            later(1.5, (ctl / "delay_lidar_front").unlink)
-        elif kind == "freeze":  # head depth stuck on a frame 0.5 s old for 1 s
-            (ctl / "freeze_head_depth").write_text(str(wp.now() - 0.5))
-            later(1.0, (ctl / "freeze_head_depth").unlink)
-        else:  # the rear LiDAR's process hangs 1 s (its heartbeat late), then goes on
-            pid = kid["lidar_rear"].child.proc.pid
-            os.kill(pid, signal.SIGSTOP)
-            later(1.0, lambda: os.kill(pid, signal.SIGCONT))
-
-    def play(rally, lim, max_hits=20):
-        k = len(log) + 1
-        kind, wp, done = CHAOS.get(k), _watch_proc(rally), []
-        orig = rally._set
-
-        def hooked(phase):
-            orig(phase)
-            if phase == rp.RallyPhase.READY and not done:
-                done.append(phase)
-                chaos(kind, wp) if kind else feed(rally)
-
-        rally._set = hooked
-        try:
-            rec = real(rally, lim, max_hits)
-        finally:
-            del rally._set
-        log.append((k, kind, rec.outcome, rec.abort_reason, rec.notes[:120]))
-        return rec
-
-    monkeypatch.setattr(rp, "play_rally", play)
+    ch = _Chaos(ctl, rp.play_rally)
+    monkeypatch.setattr(rp, "play_rally", ch.play)
     try:
         P.main(["returns", "--cap", "1.0", "--plan-budget", "0.09", "--acc", "22", "--plan-procs", "3", "--points", "9",
                 "--session", "latest", "--yes"])
     finally:
-        for t in timers:
+        for t in ch.timers:
             t.join(3.0)
     s = _summary(tmp_path, "returns")
+    log = ch.log
     assert len(log) == 9 and len(s["points"]) == 9, log
     for k, kind, outcome, abort, notes in log:
         if kind:  # exactly one stop for the fault, and a smooth one (the rally's own: _check_stop -> smooth_stop)
-            assert outcome == "aborted" and abort == "person_in_reach", (k, kind, outcome, abort, notes)
+            assert outcome == "aborted" and abort == "person_in_reach" and "stopped smoothly" in notes, (k, kind, notes)
         else:  # the next point plays
             assert outcome != "aborted", (k, outcome, abort, notes)
     assert s["ended"] is None and s["config"]["plan_procs"] == 3, s["ended"]

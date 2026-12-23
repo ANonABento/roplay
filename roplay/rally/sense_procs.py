@@ -146,13 +146,33 @@ def _child_setup(spec: Dict[str, Any]) -> None:
         os.environ.setdefault(k, v)
 
 
+def _child_mask(spec: Dict[str, Any], sensors, watch, paddle, w: "_Writer") -> None:
+    """The watch child's empty-scene mask: learned (spec capture_s, once, before READY: the mask lives where the frames
+    are; refused -> no mask, the still clutter then reads as a person) and saved for a restart (mask_file), or a
+    restarted child's reload of it (mask_load: never re-learned, somebody is likely near now). Sends the verdict."""
+    from roplay.rally.robot_rig import capture_scene_mask
+    from roplay.rally.sense_restart import load_mask, save_mask
+
+    if spec.get("capture_s") is not None:
+        ok, why = capture_scene_mask(sensors, watch, paddle, w.now, time.sleep, secs=float(spec["capture_s"]))
+        if ok and spec.get("mask_file"):
+            save_mask(spec["mask_file"], watch.scene_mask)
+    elif spec.get("mask_load"):
+        watch.scene_mask = load_mask(spec["mask_load"])
+        ok = watch.scene_mask is not None
+        why = "reloaded after a restart" if ok else "no mask was learned before the restart"
+    else:
+        return
+    w.send(MASK_REC, K_MASK, w.now(), 0.0, int(ok), why.encode()[:300])
+
+
 def _watch_main(conn, spec: Dict[str, Any]) -> None:
     """The person watch process: its own sensors, PersonWatch and paddle kinematics; results down the pipe."""
     _child_setup(spec)
     w = _Writer(conn, spec["off"])
     try:
         from roplay.rally.geometry import TableFrame
-        from roplay.rally.robot_rig import SenseLoop, blade_from, capture_scene_mask, paddle_at, paddle_geometry
+        from roplay.rally.robot_rig import SenseLoop, blade_from, paddle_at, paddle_geometry
 
         srcs = tuple(spec["sources"])  # this child's sources (WatchProc: one source per child by default)
         sensors = _resolve(spec["sensors"])(now=w.now, sources=srcs, **spec.get("sensors_kw", {}))
@@ -167,22 +187,7 @@ def _watch_main(conn, spec: Dict[str, Any]) -> None:
         sense = SenseLoop(sensors, watch, blade_from(kin, table, sensors.joints), lidars=tuple(
             s for s in srcs if s != "head_depth"), paddle_at=paddle_at(kin, table), now=w.now,
             head="head_depth" in srcs)
-        if spec.get("capture_s") is not None:  # the empty-scene step (roplay.rally.scene_mask), once, before READY:
-            # the mask lives where the frames are; refused -> no mask (the still clutter then reads as a person)
-            ok, why = capture_scene_mask(sensors, watch, paddle_at(kin, table), w.now, time.sleep,
-                                         secs=float(spec["capture_s"]))
-            if ok and spec.get("mask_file"):  # for a restarted child (sense_restart): it reloads, never re-learns
-                from roplay.rally.sense_restart import save_mask
-
-                save_mask(spec["mask_file"], watch.scene_mask)
-            w.send(MASK_REC, K_MASK, w.now(), 0.0, int(ok), why.encode()[:300])
-        elif spec.get("mask_load"):  # a restarted child: its predecessor's mask (learned with nobody near), or none
-            from roplay.rally.sense_restart import load_mask
-
-            watch.scene_mask = load_mask(spec["mask_load"])
-            ok = watch.scene_mask is not None
-            why = "reloaded after a restart" if ok else "no mask was learned before the restart"
-            w.send(MASK_REC, K_MASK, w.now(), 0.0, int(ok), why.encode()[:300])
+        _child_mask(spec, sensors, watch, paddle_at(kin, table), w)
     except BaseException as e:  # noqa: BLE001 -- reported; the parent then reads the watch as dead (= stop)
         w.error(f"start: {type(e).__name__}: {e}")
         return
@@ -512,6 +517,7 @@ class WatchProc:
         from roplay.rally.sense_restart import SUPERVISE_S
 
         while not self._sup_stop.wait(SUPERVISE_S):
+            self.step()  # (the heartbeats read now: the control process may be busy elsewhere, e.g. a library build)
             for kid in list(self.kids):
                 try:
                     self._supervise(kid, self.now())
