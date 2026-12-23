@@ -34,7 +34,7 @@ default since the Thor's last deploy is marked **[default changed]**.
 | B1 | Follow re-check (3 min) | `ROPLAY_NAV_GAZE=1 ROPLAY_GIVEWAY_SEEN=1 python scripts/nav_robot.py follow --secs 90` (`nav_simbench.md` §12.7) | reverses only over seen floor; `reversed beyond evidence 0.000 m` |
 | B2 | Follow with the person detector, colour recorded | same with `ROPLAY_FOLLOW_DETECTOR=1` (A3 first); record `head_color` | searching %, false people, ID swaps vs B1; the first real colour data of a walking person at follow range |
 | B3 | Cancel-brake at 0.7 m/s, open floor (3 runs) | `nav_simbench.md` §8 morning list | stopping distance -> unlocks go-to speed decisions |
-| B4 | Follow me to the ping pong table + take your spot | **pending nav-fix1** (stage name and flags added when it merges) | arrives within 10 cm / 5 deg of the setup stand, no contact |
+| B4 | Follow me to the ping pong table + take your spot | `docs/nav_robot_session.md` rows PP1 (`nav_robot.py pp-spot --supervised [--end near\|far]`) then PP2 (`ROPLAY_FOLLOW_TRAIL=1 ... follow --secs 90`, then PP1). Leave ROPLAY_NAV_NAVI_TURN / ROPLAY_NAV_WATCH_ACCUM / ROPLAY_PP_END_FIX off | table made out (spread <= 0.10 m); setup stand at the end away from you within 10 cm / 5 deg; top's edge >= 5 cm from the bumper; through the door without a jamb hold > 10 s. Sim: 28/60 (door rooms 9/30) |
 | B5 | Materials walk (20 min, read-only driving) | `scratchpad`/`nav_sim2_sim2-world.md` open issues: glass door, mirror, black bin and legs, glossy tile, carpet, rug lip, wall cabinet at 0.5/1/2/3 m | replaces the guessed material numbers in the sim |
 
 ## C. Ping pong (robot at the table, `pingpong_mode.sh on`, operator >= 1.8 m to the side; ~60 min)
