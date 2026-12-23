@@ -176,10 +176,18 @@ class _Poses:
         return self.p
 
 
+class _Floor:
+    def __init__(self, pts):
+        self.pts = pts
+
+    def obstacles(self, direction, speed):
+        return self.pts
+
+
 class _Driver:
     def __init__(self, pts):
         self.poses, self.pts, self.seen_sweep = _Poses(), np.asarray(pts, float).reshape(-1, 2), None
-        self.guard = object()
+        self.guard = type("G", (), {"floor": _Floor(self.pts)})()
 
     def _follow_pose(self):
         return self.poses.p

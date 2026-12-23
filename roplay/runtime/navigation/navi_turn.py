@@ -9,7 +9,8 @@ own velocity loops' turns, not the vendor's.
 
 `NaviTurnWatch.tick(now)` (every poll of normal_navi): the base's measured (v, w) from the map pose; while it turns
 (|w| >= W_ON), the area the footprint sweeps over the turn guard's roll-out is checked
-- against the turn points (LiDAR band + the floor watch's memory: real_nav_guard.turn_points), MIN_HITS -> stop;
+- against the floor watch's low points (what neither the vendor's costmap nor the LiDAR band holds), MIN_HITS ->
+  stop;
 - for evidence (seen_sweep.check: seen lately / seen clear / driven), only for a turn on the spot near the goal
   (|v| <= V_SPOT, within END_NEAR of it): the vendor's end turn is then ours instead (`finish`: drive_path's one-point
   turn to the goal's yaw, which glances at the floor first and holds where it can't see).
@@ -21,6 +22,8 @@ from __future__ import annotations
 import math
 import os
 from typing import Optional, Tuple
+
+import numpy as np
 
 from roplay.runtime.navigation.places import Pose, wrap
 
@@ -68,8 +71,8 @@ class NaviTurnWatch:
         if vw is None or abs(vw[1]) < W_ON:
             return None
         v, w = vw
-        if self.d.guard is not None:
-            pts = self.d._turn_points()
+        pts = _low_points(self.d.guard)
+        if pts is not None and len(pts):
             hits = turn_guard.sweep_hit_points(pts, max(0.0, v), w)
             if len(hits) >= turn_guard.MIN_HITS:
                 return f"{TURN_WHY}: something beside the base in the vendor's turn ({len(hits)} points)"
@@ -80,6 +83,20 @@ class NaviTurnWatch:
             if not ss.check(now, p, 0.0, w, count=False).ok:
                 return f"{TURN_WHY}: the end turn would sweep floor not seen: ours instead"
         return None
+
+
+def _low_points(guard):
+    """The floor watch's low obstacles (base xy): what the vendor's costmap (>= 0.10 m) and the LiDAR band miss. The
+    LiDAR band's points are the vendor's own to turn by (with them, the bench stopped 369 of 1197 gotos' turns on walls
+    and noise: lock-step test_v1, 12-22)."""
+    fl = getattr(guard, "floor", None) if guard is not None else None
+    if fl is None:
+        return None
+    try:
+        got = fl.obstacles((1.0, 0.0), 0.0)
+    except (RuntimeError, ValueError, AttributeError):  # (no floor frame: nothing to add; the watch logs its own)
+        return None
+    return None if got is None else np.asarray(got, float).reshape(-1, 2)[:, :2]
 
 
 def finish(driver, goal: Pose, cancel, r):
