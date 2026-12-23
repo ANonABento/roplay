@@ -9,7 +9,8 @@ Branch `pp-learnplan2` (from g2-runtime d1d2a960). Twin and recorded jobs only; 
 stage's recorded robot-path jobs) all plan jobs' p90 goes **32-36 → 18-20 ms**; jobs ending in a plan **40-45 → 20-23
 ms**. Thor estimate (Thor/Spark ratio 2.2-2.7, from today's 81 ms Thor p90 vs 29.7 ms here for the same planner):
 **~40-50 ms, from 81**. Unmeasured on the Thor: the commands are in section 3. Plan choices and safety verdicts are
-unchanged: same outcome, bit for bit, on every recorded job, and 0 / 122,200 body-verdict mismatches.
+unchanged: same outcome, bit for bit, on every recorded job, and 0 / 122,200 body-verdict mismatches. The default path
+(flags off) is bit-identical to d1d2a960 on 9 twin seed-runs (270 balls, every per-seed field).
 
 What changed (all default off except the bit-identical rewrites):
 1. **`ROPLAY_CHECK_FAST=1`** (`roplay/rally/swing_check.py`, off). This runs `check_plan`'s sample loop with the same
@@ -34,14 +35,17 @@ What changed (all default off except the bit-identical rewrites):
 |---|---|---|
 | 90 ms (today) | 13.1 % | 12.3 % |
 | 45 ms | **+9.6 (SE 1.8)** | **+8.5 (SE 2.0)** |
-| 25 ms | +15.4 (SE 3.1, n 11) | +14.5 (SE 3.1, n 11) |
+| 25 ms | +15.2 (SE 2.4) | +13.9 (SE 2.1) |
 | 15 ms | +15.6 (SE 2.1) | +20.4 (SE 2.9) |
 
 - No faults in any cell. pp9's "no cost to 90 ms at cap 1.5" does not hold under this protocol.
-- cmdtime + the acceleration clip are neutral at cap 2.0 (+0.9, SE 2.3, n 8).
+- cmdtime + the acceleration clip are neutral at cap 2.0 within noise: -2.1 (SE 1.8, n 16) vs off, at 90 ms.
 
 **Proposal:** turn on `ROPLAY_RALLY_LEARNED_PLAN=1 ROPLAY_CHECK_FAST=1` for the R3 shadow and later stages, after the
 Thor budget run below confirms p90. In the twin, cutting the budget from 90 to 45 ms is +8.5 to +9.6 points.
+
+**Defaults changed:** none. The vectorised rewrites run on the default path but give the same bits (tests; twin
+seed-runs above). New flags: `ROPLAY_CHECK_FAST`, `ROPLAY_POOL_TAKE` (both off).
 
 **Not done / open:**
 - 5-10 ms. What is left at p90 (Spark, slowest 10 % of jobs): check ~9 ms (MuJoCo FK 7 µs a sample, limits, `plan.at`),
@@ -103,3 +107,28 @@ Check that `ab_outcomes.bit_identical == jobs` and `equiv.samples.mismatches == 
 
 The +5 ms is cheap. The twin's slope is ~0.2-0.25 points per ms between 45 and 90 ms, while a late job drops that
 plan or re-plan.
+
+## 4. Default path unchanged (the scorecard)
+
+`rally_scorecard_base.sh`'s rally_eval arguments (Bsleeve, acc 17.4, fast arm, lead, window, partial 0.6 / 0.35), one
+seed per process with the same swing-library file, on the Spark. d1d2a960 against this branch: **bit-identical in every
+per-seed field** (outcomes, decisions, planner notes, min clearances, arm dynamics, natural-motion stats; wall times
+excluded) on dm c1.5 s2 / s7 (each run twice: also deterministic), dm c2.0 s2 / s7 / s11, dm c1.5 s11 / s13, gentle c1.5
+s2, gentle c2.0 s7. Scorecard returns are therefore unchanged: no kind worse.
+
+The same comparison on the Mac (3 seeds in 2 worker processes) matched in outcomes and decisions. It differed in the
+last bits of the measured clearances. Seeds there share a process, and each worktree rebuilt its swing library (Q
+differs by 1.5e-13 between builds). This is attributed to process history, not to the code: one seed per process gives
+identical bits. It is noted in summary.json.
+
+## 5. What to check on the robot
+
+1. Run the section-3 commands. Check that the outcomes are bit-identical and `equiv` shows 0 mismatches on the Thor
+   (ARM numpy / MuJoCo builds). Read the plan p90 at pool 0 / 2 / 3 with both flags on.
+2. In R3 shadow with both flags and the new `--plan-budget`, check:
+   - `plan_ms_p90` passes;
+   - late jobs ≤ 10 %;
+   - 0 faults.
+   The setup summary's `fast_plan` should be on, and the first plan should take no numba compile (the `_warm_jit` line).
+3. The flags change no safety rule. A refusal is still the original check's own result and message. Nothing else is
+   needed on the robot beyond the timing.

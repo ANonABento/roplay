@@ -1,0 +1,51 @@
+[
+ {
+  "cell": "s11_a_dm_c1.5",
+  "bit_identical": true,
+  "base": 0.533,
+  "branch": 0.533,
+  "balls": 30
+ },
+ {
+  "cell": "s11_a_dm_c2.0",
+  "bit_identical": true,
+  "base": 0.433,
+  "branch": 0.433,
+  "balls": 30
+ },
+ {
+  "cell": "s13_a_dm_c1.5",
+  "bit_identical": true,
+  "base": 0.433,
+  "branch": 0.433,
+  "balls": 30
+ },
+ {
+  "cell": "s2_a_dm_c2.0",
+  "bit_identical": true,
+  "base": 0.533,
+  "branch": 0.533,
+  "balls": 30
+ },
+ {
+  "cell": "s2_a_gentle_c1.5",
+  "bit_identical": true,
+  "base": 0.567,
+  "branch": 0.567,
+  "balls": 30
+ },
+ {
+  "cell": "s7_a_dm_c2.0",
+  "bit_identical": true,
+  "base": 0.467,
+  "branch": 0.467,
+  "balls": 30
+ },
+ {
+  "cell": "s7_a_gentle_c2.0",
+  "bit_identical": true,
+  "base": 0.6,
+  "branch": 0.6,
+  "balls": 30
+ }
+]
