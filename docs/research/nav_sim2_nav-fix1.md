@@ -83,6 +83,13 @@ one (the first, LiDAR-band one stopped 369 of 1197 goto turns: false holds, fixe
   repeats >= 3 and a look at those rows before any flip. `spark_compare_base_vs_turn_trail.txt`. Host note: follow_to_table succeeded 5/20 on the Spark vs 28/60 on the Mac (same code): the
 coordinator's warning about hosts holds.
 
+**Fix after merge (pp-spot rehearsal failing on pproom 3):** our own drives round the table ran with the squeeze on,
+and its plain mode drives straight on the heading its line_up chose for a "passage" (w = 0), not along our path:
+beside the table it turned to -1.71 rad instead of the path's -2.33 and crawled at the top until the keep-out
+stopped it 4 cm off. The squeeze is now off for pp_spot's drives (the keep-out unchanged). Rehearsals pproom 3 /
+pproom 0 near / no room: 3/3 runs pass; the 8-job bench subset (seeds 20001/03/04/08, both rooms): stage 2 5/8 -> 8/8,
+0 contacts (the squeeze was behind most "held by the top" stops too).
+
 ## Defaults I propose to flip
 - None by default. For tomorrow's demo run only: `ROPLAY_FOLLOW_TRAIL=1` (follow through the door and round the
   table; PP2 on the robot first) and the new `pp-spot` stage.
