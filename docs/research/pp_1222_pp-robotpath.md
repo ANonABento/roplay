@@ -172,6 +172,18 @@ Setup:
 - **Cost.** A hand inside the paddle's own ±8 cm sweep is masked too, and the watch takes the numpy path. It stays off
   until the robot's real joint-to-frame skew is measured.
 
+## Scorecard and checks
+
+- **Scorecard** (`rally_scorecard_base.sh`, the P2 base): 3 seeds x 30, cap 1.5, gentle + DM. Base cff5004f against
+  this branch (634c0f64): **identical results** (gentle 60.0 %, DM 48.9 %). Only the output paths and wall times
+  differ (`results/.../scorecard/`). The twin scorecard never takes the new switches: rally_play's module values stay
+  off.
+- **Tests**:
+  - `scripts/quick_test.sh` over the changed files passed (1486 s);
+  - `tests/test_rally_morning_fake_thor.py` (robot branch, shadow, defaults on) passed;
+  - new: `test_rally_safe_end.py` (10), `test_rally_acc_clip.py` (5), `test_rally_watch_motion_pad.py` (3).
+- `lint: ok`, `import edges: ok`.
+
 ## Open items / check on the robot
 
 - **Item 5: not done.** The fake-Thor `returns` stage with `--plan-procs 3` and real TrackerProc / WatchProc children
