@@ -108,7 +108,7 @@ def setup(h: dict, tag: str) -> str:
     G2 model is re-synced every time (rsync: only changes)."""
     base = f"{h['root']}/{tag}"
     code = f"{base}/code"
-    bundle = Path("/tmp") / f"{tag}.bundle"
+    bundle = Path("/tmp") / f"{tag}_{h['ssh'][-1].split('@')[0]}.bundle"  # (per host: two hosts set up at once)
     subprocess.run(["git", "bundle", "create", str(bundle), "HEAD"], cwd=ROOT, check=True, capture_output=True)
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
     _ssh(h, f"mkdir -p {base}")
