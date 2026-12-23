@@ -24,7 +24,7 @@ from roplay.runtime.navigation.table_fit import OBST_MIN, PP_L, PP_W, VCELL, Tab
 RES = 0.05  # m
 MARGIN = 2.0  # m round the robot, the goal and the table
 R_OBST = 0.38  # m from anything standing to the base's centre (the side 0.33 + 5 cm; the watch holds nearer)
-R_TOP = 0.48  # m from the top's footprint (the side 0.33 + 15 cm; the soft cost keeps the middle; a turn nearer:
+R_TOP = 0.52  # m from the top's footprint and the net (the carried arms' 0.40 a side + 12 cm; the soft cost keeps the middle; a turn nearer:
 #               the keep-out stops it)
 R_PERSON = 0.80  # m (their middle: ~0.25 m body + the base's side 0.33 + ~0.2 m)
 UNSEEN_COST = 4.0  # x the step cost on floor no look saw (nor anything on it) within KNOWN_R: seen floor first
@@ -106,10 +106,9 @@ def fit_corner(fit: TableFit, sa: int, sb: int) -> Tuple[float, float]:
 
 
 def _top_dist(fit: TableFit, gx: np.ndarray, gy: np.ndarray) -> np.ndarray:
-    c, s = math.cos(fit.axis), math.sin(fit.axis)
-    dx, dy = gx - fit.x, gy - fit.y
-    a, b = np.abs(c * dx + s * dy) - PP_L / 2, np.abs(-s * dx + c * dy) - PP_W / 2
-    return np.where((a > 0) | (b > 0), np.hypot(np.maximum(a, 0.0), np.maximum(b, 0.0)), np.maximum(a, b))
+    from roplay.runtime.navigation.table_fit import top_dist
+
+    return top_dist(fit, gx, gy)
 
 
 def _cell(xy, x0: float, y0: float, nx: int, ny: int) -> Tuple[int, int]:

@@ -270,6 +270,19 @@ def look_evidence(ev: TopEvidence, frames, pose: Pose) -> None:
     ev.add(pts, (float(T[0, 3]), float(T[1, 3]), float(T[2, 3]) + R.base_z), pose)
 
 
+def top_dist(fit: TableFit, x, y):
+    """Distance (m, arrays fine) from map points to the fitted top's footprint with the net's overhang (NET_OVER past
+    each side at the middle: an arm meets it before the top's edge); <= 0 inside."""
+    c, s = math.cos(fit.axis), math.sin(fit.axis)
+    dx, dy = np.asarray(x, float) - fit.x, np.asarray(y, float) - fit.y
+    a, b = np.abs(c * dx + s * dy), np.abs(-s * dx + c * dy)
+
+    def rect(ha, hb):
+        u, v = a - ha, b - hb
+        return np.where((u > 0) | (v > 0), np.hypot(np.maximum(u, 0.0), np.maximum(v, 0.0)), np.maximum(u, v))
+    return np.minimum(rect(PP_L / 2, PP_W / 2), rect(0.01, PP_W / 2 + NET_OVER))
+
+
 def far_end(fit: TableFit, person_xy: Tuple[float, float]) -> int:
     """+1 / -1: the end of the long axis (cos axis, sin axis) AWAY from the person (theirs is the other)."""
     ux, uy = math.cos(fit.axis), math.sin(fit.axis)
@@ -320,4 +333,4 @@ def _clear_floor(ev: TopEvidence, x: float, y: float) -> bool:
     return seen >= VANTAGE_FLOOR * n
 
 
-__all__ = ["TableFit", "TopEvidence", "far_end", "fit_table", "look_evidence", "standing_near", "vantage"]
+__all__ = ["TableFit", "TopEvidence", "far_end", "fit_table", "look_evidence", "standing_near", "top_dist", "vantage"]

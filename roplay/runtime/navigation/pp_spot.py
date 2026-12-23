@@ -39,7 +39,10 @@ TURN_TOL = math.radians(15)  # the base within this of square to the table's mid
 LANE_C = 0.75  # m from the top's edge to the lane round it (base half-diagonal 0.52 + margin)
 LANE_MIN = 0.55  # m: a side whose lane can't keep this is not taken (a second table beside)
 KEEPOUT_M = 0.05  # m: our route's footprint never nearer the fitted top than this
-FOOTPRINT = (0.40, 0.39, 0.33)  # m base_link to front, back, sides (watch.FOOTPRINT)
+KEEP_CLOSING = 0.01  # m: inside KEEPOUT_M, a drive may go on while it gets no nearer than this
+GOTO_CLEAR = 0.15  # m: go_to (its final approach can't see the top) only from at least this far off the top
+FOOTPRINT_TOP = (0.40, 0.39, 0.40)  # m base_link to front, back, sides at the top's height: watch.FOOTPRINT with the
+#                                     carried arms' 0.37-0.40 m a side (sim2-realism's body model, hips carry: GUESS)
 PERSON_CLEAR = 0.9  # m: the route keeps this far from the person's floor point
 NO_WAY = "no way round the table on what the looks saw"
 PRE_BACK = 0.35  # m: our way round ends this far behind setup_stand on its line (go_to's final approach does the rest)
@@ -246,30 +249,34 @@ def _seg_dist(p, a, b) -> float:
 
 
 def top_clear(fit: TableFit, pose: Pose) -> float:
-    """The base footprint's least distance to the fitted top's footprint (<= 0: under it)."""
+    """The robot's least distance to the fitted top's footprint and its net (<= 0: under it): the base's footprint
+    widened to the carried arms (FOOTPRINT_TOP: they stand at the top's height)."""
     c, s = math.cos(pose[2]), math.sin(pose[2])
-    f, b, w = FOOTPRINT
+    f, b, w = FOOTPRINT_TOP
     corners = []
     for u in np.linspace(-b, f, 5):
         for v in (-w, w):
             corners.append((u, v))
     for v in np.linspace(-w, w, 4):
         corners += [(f, v), (-b, v)]
-    best = math.inf
-    for u, v in corners:
-        x, y = pose[0] + c * u - s * v, pose[1] + s * u + c * v
-        a, bb = _to_table(fit, (x, y))
-        da, db = abs(a) - PP_L / 2, abs(bb) - PP_W / 2
-        d = math.hypot(max(da, 0.0), max(db, 0.0)) if (da > 0 or db > 0) else max(da, db)
-        best = min(best, d)
-    return best
+    from roplay.runtime.navigation.table_fit import top_dist
+
+    uv = np.array(corners)
+    return float(np.min(top_dist(fit, pose[0] + c * uv[:, 0] - s * uv[:, 1], pose[1] + s * uv[:, 0] + c * uv[:, 1])))
 
 
 def keepout(fit: TableFit) -> Callable[[Pose], Optional[str]]:
-    """drive_path's abort: the footprint within KEEPOUT_M of the fitted top (the LiDAR band can't see it)."""
+    """drive_path's abort: the robot within KEEPOUT_M of the fitted top (the LiDAR band can't see it) AND closing on
+    it -- a drive that starts nearer (a follow leaves the robot by the table) may move away (KEEP_CLOSING m of
+    slack for the pose's noise)."""
+    last = {"d": None}
+
     def check(p: Pose) -> Optional[str]:
         d = top_clear(fit, p)
-        return None if d >= KEEPOUT_M else f"the table top {d:.2f} m off (keep-out)"
+        prev, last["d"] = last["d"], d if last["d"] is None else min(last["d"], d)
+        if d >= KEEPOUT_M or (prev is not None and d >= prev - KEEP_CLOSING) or (prev is None and d > 0.0):
+            return None
+        return f"the table top {d:.2f} m off (keep-out)"
     return check
 
 
@@ -377,6 +384,10 @@ def _round_and_arrive(d, fit: TableFit, goal: Pose, place, person_xy, cancel: th
         note(f"pp_spot: the way round ended {r.status}: {r.why[:80]}")
         if cancel.is_set() or r.status == "stopped" or getattr(r, "fatal", False):
             return r
+    q = d.poses.pose()
+    if q is not None and top_clear(fit, q) < GOTO_CLEAR:  # (bench pproom 20001 / 20008: go_to's approach from beside
+        #                                                    the top drove the bumper under it at 0.1 m/s)
+        return NavResult("blocked", f"held {top_clear(fit, q):.2f} m from the table top: not going on blind")
     return d.go_to(goal, cancel, place=place)
 
 
