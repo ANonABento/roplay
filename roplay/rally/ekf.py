@@ -23,6 +23,13 @@ DT = 0.002
 JUMP_M = 1.0  # an observation this far from the prediction starts a new track (a new ball)
 REVERSE_MS = 1.0  # m/s: a reversal this fast between two frames means someone hit the ball
 REVERSE_BASE_S = 0.03  # s: ... two frames at least this far apart (one frame at 30 Hz)
+# 12-22 (pp-predict): with `noise_scale` set (SpinAwareEKF(segment=True), ROPLAY_BALL_SEGMENT=1) a reversal must also beat
+# the stereo's depth noise: the tracker's covariance (0.3-0.42 px) times noise_scale is the real one (the 12-16 flights'
+# physics-fit residuals: ~1.5 px of disparity: 0.27 m along the ray at 3.3 m), and the raw two-frame velocity's x must
+# exceed REVERSE_MS + REVERSE_K of its sigma. Off (None): the 12-08 rule, under which a far ball's depth noise alone reads
+# as metres per second and restarts the track every other frame (twin flights with the measured noise: n_updates 1-3
+# over the first 0.3 s from 3.3 m).
+REVERSE_K = 3.0
 
 
 def _f(x: np.ndarray, dt: float) -> Tuple[np.ndarray, bool]:
@@ -49,14 +56,17 @@ class BallEKF:
         self.n_updates = 0
         self.bounces = 0  # predicted table bounces since the first fix
         self.last_bounce_x: Optional[float] = None
-        self.hist: list = []  # recent (position, stamp) frames, for the reversal check
+        self.hist: list = []  # recent (position, stamp, cov xx) frames, for the reversal check
+        self.noise_scale: Optional[float] = getattr(self, "noise_scale", None)  # (see REVERSE_K; kept over resets)
 
     @property
     def live(self) -> bool:
         return self.x is not None
 
     def reset(self) -> None:
+        ns = self.noise_scale
         self.__init__()
+        self.noise_scale = ns
 
     def _propagate(self, t: float) -> None:
         while self.t < t - 1e-9:
@@ -89,7 +99,7 @@ class BallEKF:
         # frame at a fast camera, noise alone reads as metres per second)
         hist = [h for h in self.hist if obs.stamp_s - h[1] <= 0.15]
         last = next((h for h in reversed(hist) if obs.stamp_s - h[1] >= REVERSE_BASE_S), None)
-        self.hist = hist + [(z.copy(), obs.stamp_s)]
+        self.hist = hist + [(z.copy(), obs.stamp_s, float(R[0, 0]))]
         if np.linalg.norm(z - self.x[:3]) > JUMP_M:  # nowhere near the track: a new ball
             self.reset()
             self.update(obs)
@@ -98,13 +108,13 @@ class BallEKF:
         # track from those frames -- the filter alone would take several frames to turn around
         if last is not None and 0 < obs.stamp_s - last[1] <= 0.15:
             v_raw = (z - last[0]) / (obs.stamp_s - last[1])
-            if self.x[3] * v_raw[0] < 0 and abs(v_raw[0]) > REVERSE_MS and abs(self.x[3]) > REVERSE_MS:
+            if self.x[3] * v_raw[0] < 0 and abs(v_raw[0]) > self._reverse_ms(R, last) and abs(self.x[3]) > REVERSE_MS:
                 dt = obs.stamp_s - last[1]
                 self.x = np.concatenate([z, v_raw])
                 self.P = np.diag([*np.diag(R), *(2 * np.diag(R) / dt**2 + 0.5**2)])
                 self.t = obs.stamp_s
                 self.bounces, self.last_bounce_x = 0, None
-                self.hist = [(z.copy(), obs.stamp_s)]
+                self.hist = [(z.copy(), obs.stamp_s, float(R[0, 0]))]
                 self.n_updates = 1  # two noisy frames: a plan waits for more (the count gates planning)
                 self.reversals = getattr(self, "reversals", 0) + 1
                 return
@@ -114,6 +124,14 @@ class BallEKF:
         self.x = self.x + K @ (z - H @ self.x)
         self.P = (np.eye(6) - K @ H) @ self.P
         self.n_updates += 1
+
+    def _reverse_ms(self, R: np.ndarray, last: tuple) -> float:
+        """The x speed (m/s) a two-frame reversal must show: REVERSE_MS, + REVERSE_K sigmas of the stereo noise in it
+        when noise_scale is set."""
+        if not self.noise_scale:
+            return REVERSE_MS
+        dt = max(1e-3, self.hist[-1][1] - last[1])
+        return REVERSE_MS + REVERSE_K * self.noise_scale * float(np.sqrt(R[0, 0] + last[2])) / dt
 
     def state_at(self, t: float) -> Tuple[np.ndarray, np.ndarray]:
         """(position, velocity) propagated to t (t >= the filter time); the filter isn't changed."""
