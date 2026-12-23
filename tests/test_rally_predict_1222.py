@@ -65,8 +65,8 @@ def test_defaults_are_off(monkeypatch):
 def test_segment_cuts_the_toss_and_finds_the_crossing():
     seq, truth = _serve_with_toss()
     out = {}
-    for seg in (False, True):
-        f = SF.SpinAwareEKF(bp.BallParams(), prior="dm", segment=seg)
+    for seg in (False, True):  # (reverse_noise: the EKF keeps the toss in the track, as on the real 12-16 serves)
+        f = SF.SpinAwareEKF(bp.BallParams(), prior="dm", segment=seg, reverse_noise=True)
         for t, P in seq[:16]:
             f.update(_obs(t, P))
         out[seg] = (_crossing(f), f.seg_cuts)
@@ -102,9 +102,37 @@ def test_noise_aware_reversal_keeps_a_far_noisy_track():
 
 
 def test_reset_keeps_noise_scale():
-    f = SF.SpinAwareEKF(bp.BallParams(), segment=True)
+    f = SF.SpinAwareEKF(bp.BallParams(), segment=True, reverse_noise=True)
     f.reset()
     assert f.segment and f.noise_scale == SF.SEG_NOISE_SCALE
+    g = SF.SpinAwareEKF(bp.BallParams(), segment=True)
+    g.reset()
+    assert g.segment and g.noise_scale is None
+
+
+def test_segment_keys(monkeypatch):
+    monkeypatch.setenv("ROPLAY_BALL_SEGMENT", "1")
+    f = SF.SpinAwareEKF(bp.BallParams())
+    assert f.segment and f.noise_scale is None  # "1": the launch cut alone
+    monkeypatch.setenv("ROPLAY_BALL_SEGMENT", "1,reverse")
+    f = SF.SpinAwareEKF(bp.BallParams())
+    assert f.segment and f.noise_scale == SF.SEG_NOISE_SCALE
+    monkeypatch.setenv("ROPLAY_BALL_SEGMENT", "0")
+    assert not SF.segment_on() and SF.segment_keys() == set()
+
+
+def test_segment_without_rays_uses_the_frames_sigma():
+    """An isotropic covariance (the twin's eye) carries no ray: a frame may then keep SEG_SIGMAS of its own sigma, so
+    noise alone does not cut the window."""
+    rng = np.random.default_rng(5)
+    ts, ps = _flight([1.2, 0.0, 0.35], [-4.5, 0.1, 0.8], [0.0, 0.0, 0.0], t_end=0.5)
+    f = SF.SpinAwareEKF(bp.BallParams(), segment=True)
+    s = 0.03
+    for t in np.arange(0.01, 0.5, 1 / 30.0):
+        P = ps[int(round(t / 0.002))] + rng.normal(size=3) * s
+        f.update(BallObservation(stamp_s=float(t), pos_table_m=P, cov_m2=np.eye(3) * s * s, confidence=0.9, source="sim"))
+        _ = f.fit
+    assert f.seg_cuts == 0
 
 
 def test_lin_prior():

@@ -89,7 +89,8 @@ def make_pred(spec: str):
     if kind == "spin":
         from roplay.rally.spin_fit import SpinAwareEKF
 
-        seg = kw.get("seg") == "1"
+        seg = kw.get("seg") in ("1", "rev")  # seg=rev: + the noise-aware reversal (spin_fit.segment_keys "reverse")
+        rev = kw.get("seg") == "rev"
         if kw.get("real"):  # roplay.rally.flight_prior.RealPrior: fitted BallParams + the "lin:" spin prior
             from roplay.rally.flight_prior import RealPrior
 
@@ -98,8 +99,8 @@ def make_pred(spec: str):
             if learner is not None:
                 learner.e0_prior = float(prm.table_e0)
             prior = kw.get("prior", rp.prior_kind() if kw.get("spin", "1") == "1" else "dm")
-            return SpinAwareEKF(prm, prior=prior, segment=seg), learner, prm
-        return SpinAwareEKF(prm, prior=kw.get("prior", "dm"), segment=seg), learner, prm
+            return SpinAwareEKF(prm, prior=prior, segment=seg, reverse_noise=rev), learner, prm
+        return SpinAwareEKF(prm, prior=kw.get("prior", "dm"), segment=seg, reverse_noise=rev), learner, prm
     raise SystemExit(f"unknown predictor {spec!r}")
 
 

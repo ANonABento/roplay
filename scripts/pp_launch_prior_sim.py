@@ -131,7 +131,7 @@ def predict(obs_seq, prm, prior_kind: str, aniso: bool, segment: bool = False):
     from roplay.rally.schemas import BallObservation
     from roplay.rally.spin_fit import SpinAwareEKF
 
-    f = SpinAwareEKF(prm, prior=prior_kind, aniso=aniso, segment=segment)
+    f = SpinAwareEKF(prm, prior=prior_kind, aniso=aniso, segment=bool(segment), reverse_noise=segment == "rev")
     res = []
     for t, P, C, real in obs_seq:
         f.update(BallObservation(stamp_s=float(t), pos_table_m=P, cov_m2=C, confidence=0.9, source="stereo"))
@@ -167,7 +167,8 @@ def main(argv=None) -> int:
     ap.add_argument("--n", type=int, default=300)
     ap.add_argument("--k", type=int, default=8, help="score after 1..k sightings")
     ap.add_argument("--aniso", action="store_true", help="the spin fit weighs full covariances (ROPLAY_BALL_HONEST_COV)")
-    ap.add_argument("--seg", action="store_true", help="the predictor with ROPLAY_BALL_SEGMENT's rules")
+    ap.add_argument("--seg", nargs="?", const="1", default=None, choices=["1", "rev"],
+                    help="the predictor with ROPLAY_BALL_SEGMENT's launch cut (rev: + the noise-aware reversal)")
     ap.add_argument("--cues", default=",".join(CUES))
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", default=None)

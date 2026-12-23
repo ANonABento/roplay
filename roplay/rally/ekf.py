@@ -23,12 +23,14 @@ DT = 0.002
 JUMP_M = 1.0  # an observation this far from the prediction starts a new track (a new ball)
 REVERSE_MS = 1.0  # m/s: a reversal this fast between two frames means someone hit the ball
 REVERSE_BASE_S = 0.03  # s: ... two frames at least this far apart (one frame at 30 Hz)
-# 12-22 (pp-predict): with `noise_scale` set (SpinAwareEKF(segment=True), ROPLAY_BALL_SEGMENT=1) a reversal must also beat
+# 12-22 (pp-predict): with `noise_scale` set (SpinAwareEKF(reverse_noise=True), ROPLAY_BALL_SEGMENT=1,reverse) a reversal must also beat
 # the stereo's depth noise: the tracker's covariance (0.3-0.42 px) times noise_scale is the real one (the 12-16 flights'
 # physics-fit residuals: ~1.5 px of disparity: 0.27 m along the ray at 3.3 m), and the raw two-frame velocity's x must
 # exceed REVERSE_MS + REVERSE_K of its sigma. Off (None): the 12-08 rule, under which a far ball's depth noise alone reads
 # as metres per second and restarts the track every other frame (twin flights with the measured noise: n_updates 1-3
-# over the first 0.3 s from 3.3 m).
+# over the first 0.3 s from 3.3 m). Did NOT pass (docs/research/pp_1222_pp-predict.md): an opponent's hit reverses a far
+# ball mostly along the camera ray, the test then misses it and the outgoing ball joins the incoming track (real replays
+# +4.1 cm per flight, twin cap 2.0 -6 points). Opt-in only.
 REVERSE_K = 3.0
 
 
