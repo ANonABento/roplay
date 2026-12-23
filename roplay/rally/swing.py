@@ -503,7 +503,9 @@ def check_plan(plan: SwingPlan, rally, lim: Limits, body: bool = True):
     (default) also the arm's gap to the robot's own body (SWING_BODY_GAP, `body_need`) on the same
     samples and at that stop pose. `body=False` (or `rally._study_no_body_check`) is the run-2 rule, for
     the cost study only (scripts/analysis/swing_body_gap_probe.py); nothing in play sets it."""
+    from roplay.rally import swing_check
     from roplay.rally.safety_gate import GateResult
+    from roplay.rally.swing_check import body_ok
     from roplay.robot.safety import position_violations
 
     gate = rally.gate
@@ -512,6 +514,7 @@ def check_plan(plan: SwingPlan, rally, lim: Limits, body: bool = True):
     t = plan.t_start
     need = body_need(rally, plan.at(t, rally.names)) if body else None
     pool = getattr(rally, "check_pool", None)  # 12-14: the samples' checks on the planner pool (plan_pool): same answer
+    fast = body and swing_check.usable(rally)
     if pool is not None:
         ts, qs = [], []
         while t <= plan.t_end + 1e-9:
@@ -537,8 +540,9 @@ def check_plan(plan: SwingPlan, rally, lim: Limits, body: bool = True):
         if not r.ok:
             return r
         if body:
-            g = rally.body_gap(q)
-            if g < need:
+            # 12-22 (ROPLAY_CHECK_FAST=1, default off): the same verdict, the exact gap only near / under need
+            g = body_ok(rally.kin, rally.body_gap, q, need) if fast else rally.body_gap(q)
+            if g is not None and g < need:
                 return GateResult(False, "robot_refused", f"swing passes {g * 1e3:.0f} (IK units) from the robot's body "
                                   f"at +{t - plan.t_start:.2f} s ({'after' if t > plan.t_contact else 'before'} contact)")
         if worst is None or r.table_clearance < worst.table_clearance:

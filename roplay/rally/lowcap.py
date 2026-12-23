@@ -693,15 +693,10 @@ class LowCapStroke:
             T1 = max(0.06, T1, T - Tr - HOLD_S)
             A1 = Segment(t_go, t_go + T1, [dict(zip(names, q0.tolist())), dict(zip(names, x_pre.tolist()))], rho)
         else:  # from a moving arm (a re-plan): the quintic to rest at the backswing pose nearest that timing
-            T1, best = None, None
-            want = T - Tr - HOLD_S
-            for Tc in np.arange(0.06, T - Tr + 1e-9, 0.02):
-                Q = Quintic(t_go, t_go + Tc, names, quintic_coef(q0, v0, a0, x_pre, zero, zero, Tc))
-                pv, pa = Q.peaks()
-                if pv <= lim.vel * 1.001 and pa <= lim.acc and (best is None or abs(Tc - want) < abs(best[0] - want)):
-                    best = (float(Tc), Q)
-            if best is not None:
-                T1, A1 = best
+            # (12-22: every candidate length at once, the loop's answer bit for bit: roplay.rally.lowcap_rest)
+            from roplay.rally.lowcap_rest import rest_quintic
+
+            T1, A1 = rest_quintic(t_go, names, q0, v0, a0, x_pre, T, Tr, T - Tr - HOLD_S, lim, Quintic)
         TrL = Tr + float(lead.max())
         if T1 is not None and T1 + TrL <= T + 1e-9:
             t_r = t1 - TrL

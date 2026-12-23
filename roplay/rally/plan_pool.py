@@ -98,11 +98,13 @@ class _Kit:
     def screen(self, cands, cis, vmax):
         return self.lc._screen(cands, cis, vmax)
 
-    def check(self, qs, need, margin):
+    def check(self, qs, need, margin, fast=False):
         """swing.check_plan's per-sample checks on `qs` in order: (first failure (index, kind, value) or None, the
-        sample with the lowest table clearance (index, GateResult) or None)."""
+        sample with the lowest table clearance (index, GateResult) or None). fast (12-22): the body rule through
+        roplay.rally.swing_check (the same verdict)."""
         from roplay.rally.routine import arm_body_gap
         from roplay.rally.swing import SWING_EDGE_M
+        from roplay.rally.swing_check import body_ok
         from roplay.robot.safety import position_violations
 
         kin, worst = self.lc.rally.kin, None
@@ -113,9 +115,9 @@ class _Kit:
             r = self.gate.pose(q, margin, edge=SWING_EDGE_M)
             if not r.ok:
                 return (k, "gate", r), worst
-            if need is not None:
-                g = arm_body_gap(kin, q)
-                if g < need:
+            if need is not None:  # (12-22: ROPLAY_CHECK_FAST as in swing.check_plan, the same verdict)
+                g = body_ok(kin, lambda q: arm_body_gap(kin, q), q, need) if fast and kin.fast_ok else arm_body_gap(kin, q)
+                if g is not None and g < need:
                     return (k, "body", g), worst
             if worst is None or r.table_clearance < worst[1].table_clearance:
                 worst = (k, r)
@@ -305,13 +307,15 @@ class PlanPool:
     def check_samples(self, qs, need: Optional[float]):
         """check_plan's samples split in contiguous chunks over the processes: (the first failure in sample order
         (global index, kind, value) or None, the first sample with the lowest table clearance's GateResult)."""
+        from roplay.rally import swing_check
         from roplay.rally.swing import FAST_MARGIN
 
+        fast = swing_check.ENABLED  # (the robot process's setting, per call)
         n = self.procs
         size = -(-len(qs) // n)
         chunks = [(i, qs[i * size:(i + 1) * size]) for i in range(n) if qs[i * size:(i + 1) * size]]
         for i, part in chunks:
-            self._call(i, "check", part, need, FAST_MARGIN)
+            self._call(i, "check", part, need, FAST_MARGIN, fast)
         res = [(i, self._get(i)) for i, _ in chunks]
         first, worst = None, None
         for i, (fail, w) in res:  # (chunks in sample order: the first failing chunk holds the first failure)
