@@ -17,6 +17,7 @@ import time
 from typing import Any, Callable, Dict, Optional, Set
 
 from roplay.runtime.g2.console.outbox import Outbox
+from roplay.runtime.g2.swallowed import swallowed
 
 log = logging.getLogger("roplay.console")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -120,8 +121,8 @@ class FeedLink:
             path = os.path.join(self.cwd, "feed.err")
             try:
                 err = open(path, "wb" if os.path.exists(path) and os.path.getsize(path) > 5 << 20 else "ab")
-            except OSError:
-                pass
+            except OSError as swx:
+                swallowed("feed: open feed.err for its stderr", swx, logger="roplay.console")
         try:
             self.proc = await asyncio.create_subprocess_exec(
                 "bash", "-c", self.cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -324,8 +325,8 @@ class FeedLink:
             self.proc.stdin.write(s.encode() + b"\n")
             await self.proc.stdin.drain()
             self.sent_want = s
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as swx:  # noqa: BLE001
+            swallowed("feed: send the wants to the feed process", swx, logger="roplay.console")
 
     # ------------------------------------------------ status
     def cpu(self) -> Optional[float]:

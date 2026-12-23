@@ -12,6 +12,7 @@ import numpy as np
 
 from roplay.runtime.navigation.places import Pose
 from roplay.runtime.navigation.real_nav_settings import FOLLOW_LIDAR_ALONE_S, LIDAR_ALONE_ENV
+from roplay.runtime.g2.swallowed import swallowed
 
 
 # --- the person for follow --------------------------------------------------------------------------------------------
@@ -42,8 +43,8 @@ class TrackerSource:
         if self.before_enrol is not None:  # nav-gaze: the head looks up at who's ahead first (base still)
             try:
                 self.before_enrol()
-            except Exception:  # noqa: BLE001 -- enrol at the head's pose as it is
-                pass
+            except Exception as swx:  # noqa: BLE001 -- enrol at the head's pose as it is
+                swallowed("nav follow: head look before enrol", swx, logger="roplay.nav")
         ahead = (pose[0] + self.ENROL_AHEAD * math.cos(pose[2]), pose[1] + self.ENROL_AHEAD * math.sin(pose[2]))
         self._t = t
         t_begin = self.clock()

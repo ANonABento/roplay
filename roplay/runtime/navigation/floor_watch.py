@@ -44,6 +44,7 @@ import numpy as np
 from roplay.perception.lidar import OBSTACLE_BAND
 from roplay.runtime.navigation.places import Pose
 from roplay.runtime.navigation.watch import FOOTPRINT, SIDE_MARGIN, stopping_distance
+from roplay.runtime.g2.swallowed import swallowed
 
 # --- the head pose while driving -------------------------------------------------------------------------------------
 HOME_HEAD_PITCH = 0.3535  # rad, home.py's head joint 3 (+ down): the pose the robot drives in
@@ -394,8 +395,8 @@ class FloorWatch:
                         if self.on_view is not None and view.trusted:  # nav-lowbox: the seen-clear cells (seen_sweep)
                             try:
                                 self.on_view(now, o, view)
-                            except Exception:  # noqa: BLE001 -- an observer never takes the watch down
-                                pass
+                            except Exception as swx:  # noqa: BLE001 -- an observer never takes the watch down
+                                swallowed("floor watch: on_view observer", swx, logger="roplay.nav")
                     if len(obs) and len(self._now_ok) == len(obs):
                         out = obs[self._now_ok]  # (a blob of one frame -- depth noise, a reflection -- isn't handed on)
                 else:

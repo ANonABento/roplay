@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional
 from aiohttp import web
 
 from roplay import skillsets as S
+from roplay.runtime.g2.swallowed import swallowed
 
 REST = "rest"
 
@@ -76,8 +77,8 @@ def catalog(start_pose_saved: bool, nav: Optional[bool] = None) -> Dict[str, Opt
 
         if nav if nav is not None else nav_on(cfg):
             tools += [t for t in NAV_TOOLS if t not in tools]
-    except Exception:  # noqa: BLE001 -- no nav package: its tools are simply not there
-        pass
+    except Exception as swx:  # noqa: BLE001 -- no nav package: its tools are simply not there
+        swallowed("skill catalog: nav tools", swx, logger="roplay.console")
     return {"gesture": gestures, "tool": tools, "place": None}
 
 

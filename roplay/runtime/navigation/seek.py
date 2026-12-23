@@ -22,6 +22,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional, Tuple
+from roplay.runtime.g2.swallowed import swallowed
 
 SEEK_ENV = "ROPLAY_NAV_SEEK"
 SEEK_BUDGET_S = 180.0  # s of exploration at most (the bench's explore_go gave 300; 5 of 9 found within 27-79 s)
@@ -83,8 +84,8 @@ def seek(driver, rig, label: str, map_id: str, root, places, scans: Callable, pr
                 if any(s.label == label for s in rig.lmap.suggestions(standable(ex.grid))):
                     found["t"] = clock()
                     stop.set()
-            except Exception:  # noqa: BLE001 -- the next check
-                pass
+            except Exception as swx:  # noqa: BLE001 -- the next check
+                swallowed("seek: landmark check", swx, logger="roplay.nav")
     th = threading.Thread(target=watcher, daemon=True)
     th.start()
     tight0 = getattr(driver, "tight_now", None)
@@ -100,8 +101,8 @@ def seek(driver, rig, label: str, map_id: str, root, places, scans: Callable, pr
             driver.tight_now = tight0
     try:
         rig.wait_idle()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as swx:  # noqa: BLE001
+        swallowed("seek: wait for the look rig", swx, logger="roplay.nav")
     sugg = rig.lmap.suggestions(standable(ex.grid))
     store.update(sugg)
     la.accept(map_id, root, places)

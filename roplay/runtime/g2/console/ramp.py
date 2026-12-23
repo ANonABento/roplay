@@ -38,6 +38,7 @@ import re
 import subprocess
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from roplay.runtime.g2.swallowed import swallowed
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".."))
 PROFILE = os.path.join(ROOT, "configs", "robots", "agibot_g2_omnipicker.yaml")
@@ -213,8 +214,8 @@ class Speed:
             if e:
                 try:
                     cfg[k] = float(e)
-                except ValueError:
-                    pass
+                except ValueError as swx:
+                    swallowed("ramp: speed setting in the environment is not a number", swx, logger="roplay.console")
         scale = _f(cfg.get("speed_scale"))
         scale = 1.0 if scale is None else scale
         margin = min(_f(cfg.get("vel_margin")) or 0.95, 0.97)  # as roplay.motion.timing.limits

@@ -16,6 +16,7 @@ from roplay.runtime.navigation.real_nav_settings import (BRAKE_WAIT_S, LOC_LOST_
                                                          START_S, WATCH_DIR_SPEED, WATCH_EVERY, WATCH_HOLD_S,
                                                          WATCH_RESENDS, navi_vx)
 from roplay.runtime.navigation.real_nav_result import NavResult, _off
+from roplay.runtime.g2.swallowed import swallowed
 
 
 class GoToMixin:
@@ -219,8 +220,8 @@ class GoToMixin:
                 tid_now, st, _ = self._task()
                 if st not in g2base.TERMINAL:
                     self._cancel(tid_now)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as swx:  # noqa: BLE001
+                swallowed("nav goto: cancel the vendor task after an abort", swx, logger="roplay.nav", every_s=0, error=True)
             raise
 
     def _ahead(self, dist: Optional[float]) -> Optional[Tuple[float, float]]:
