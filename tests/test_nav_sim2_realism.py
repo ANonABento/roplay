@@ -213,3 +213,21 @@ def test_pp_end_fix_is_off_by_default(monkeypatch):
     assert not table_eyes._end_fix_on()
     monkeypatch.setenv(table_eyes.END_FIX_ENV, "1")
     assert table_eyes._end_fix_on()
+
+
+def test_emu_feed_sees_every_person_with_embeddings():
+    """Follow's source with the detector emulated: the walker and the standing people, re-id embeddings beside them."""
+    import types
+
+    from roplay.runtime.navigation.simbench_people import EmuFeed
+    from roplay.runtime.navigation.simbench_rooms import PersonSpec
+
+    sc = _scene()
+    rig = types.SimpleNamespace(sc=sc, people=None, w=types.SimpleNamespace(true=(sc.house.home[0], sc.house.home[1], 0.0)))
+    feed = EmuFeed(rig, 0)
+    assert feed.detect((0.0, 0.0, 0.0)) == ([], [], [])
+    hx, hy = sc.house.home[:2]
+    feed.walker = types.SimpleNamespace(xy=(hx + 1.5, hy), spec=PersonSpec("walker", hx + 1.5, hy))
+    got = [feed.detect((0.0, 0.0, 0.0)) for _ in range(20)]
+    assert all(len(p) == len(e) for p, _c, e in got)
+    assert feed.stats["walker_dets"] >= 15  # (recall 0.94-0.99 in view)
